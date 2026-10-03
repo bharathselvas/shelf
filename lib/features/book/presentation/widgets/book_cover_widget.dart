@@ -1,0 +1,230 @@
+import 'package:flutter/material.dart';
+import 'package:shelf/mock/models/book.dart';
+import 'package:shelf/core/theme/app_colors.dart';
+import 'package:shelf/core/theme/app_text_styles.dart';
+
+/// Reusable book cover widget with proper aspect ratio.
+/// Displays network image or fallback gradient cover.
+class BookCoverWidget extends StatelessWidget {
+  final Book book;
+  final double? width;
+  final double? height;
+  final double borderRadius;
+
+  const BookCoverWidget({
+    super.key,
+    required this.book,
+    this.width,
+    this.height,
+    this.borderRadius = 8,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: AspectRatio(
+        aspectRatio: width != null && height != null
+            ? width! / height!
+            : 2 / 3,
+        child: _buildCover(),
+      ),
+    );
+  }
+
+  Widget _buildCover() {
+    return Image.network(
+      book.coverUrl,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => _FallbackCover(book: book),
+      loadingBuilder: (_, child, progress) {
+        if (progress == null) return child;
+        return _FallbackCover(book: book);
+      },
+    );
+  }
+}
+
+/// Fallback cover rendered when network image is unavailable.
+class _FallbackCover extends StatelessWidget {
+  final Book book;
+
+  const _FallbackCover({required this.book});
+
+  static const List<List<Color>> _palettes = [
+    [Color(0xFF6C63FF), Color(0xFF4A45B5)],
+    [Color(0xFF2D6A4F), Color(0xFF1B4332)],
+    [Color(0xFFE76F51), Color(0xFF9B4520)],
+    [Color(0xFF457B9D), Color(0xFF1D3557)],
+    [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
+    [Color(0xFFF59E0B), Color(0xFFB45309)],
+    [Color(0xFF10B981), Color(0xFF065F46)],
+  ];
+
+  List<Color> get _colors {
+    final idx = book.id.hashCode.abs() % _palettes.length;
+    return _palettes[idx];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: _colors,
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              book.title,
+              textAlign: TextAlign.center,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodySmall.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 10,
+                height: 1.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              book.author,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                color: Colors.white70,
+                fontSize: 9,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Grid card used in the Shelf/Library screen.
+class BookGridCard extends StatelessWidget {
+  final Book book;
+  final VoidCallback onTap;
+
+  const BookGridCard({
+    super.key,
+    required this.book,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(
+                book.coverUrl,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                errorBuilder: (_, _, _) => _FallbackCover(book: book),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            book.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.labelMedium.copyWith(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+          Text(
+            book.author,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Thin vertical spine shown in the shelf header row.
+class BookSpineWidget extends StatelessWidget {
+  final Book book;
+  final double width;
+  final double height;
+
+  const BookSpineWidget({
+    super.key,
+    required this.book,
+    this.width = 36,
+    this.height = 100,
+  });
+
+  static const List<Color> _spineColors = [
+    Color(0xFF6C63FF),
+    Color(0xFF1A1A2E),
+    Color(0xFF2D6A4F),
+    Color(0xFF8B5CF6),
+    Color(0xFFE76F51),
+    Color(0xFF2D6A4F),
+    Color(0xFF457B9D),
+  ];
+
+  Color get _color {
+    return _spineColors[book.id.hashCode.abs() % _spineColors.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: _color,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: RotatedBox(
+        quarterTurns: 3,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              book.title.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 7,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
