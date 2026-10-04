@@ -1,22 +1,27 @@
 import 'package:flutter/material.dart';
+
+import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/constants/app_spacing.dart';
-import '../../../../mock/mock_user.dart';
-import '../../../../mock/mock_books.dart';
-import '../../../../mock/models/user_profile.dart';
-import '../../../settings/presentation/screens/settings_screen.dart';
+import '../../../../app/state/shelf_state.dart';
+import '../../../../domain/models/shelf_book.dart';
+import '../../../../domain/models/user_profile.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
+import '../../../settings/presentation/screens/settings_screen.dart';
 
+/// Profile shows the reader plus statistics derived from the real library.
+///
+/// Every number here is computed from the shelf, so nothing is invented.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final user = MockUser.profile;
+    final shelf = ShelfScope.of(context);
+    final user = shelf.profile;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -25,25 +30,25 @@ class ProfileScreen extends StatelessWidget {
               // Avatar + name section
               _ProfileHeader(user: user),
 
-              // Stats row
-              _StatsRow(user: user),
+              // Stats row — all derived from the library
+              _StatsRow(shelf: shelf),
               const SizedBox(height: AppSpacing.xxl),
               const Divider(color: AppColors.divider),
 
-              // Currently Reading section
-              _CurrentlyReadingSection(),
+              // Currently Reading
+              _CurrentlyReadingSection(shelf: shelf),
 
               const Divider(color: AppColors.divider),
               const SizedBox(height: AppSpacing.xl),
 
-              // Reading Goal section
-              _ReadingGoalSection(user: user),
+              // Reading Goal
+              _ReadingGoalSection(shelf: shelf),
 
               const SizedBox(height: AppSpacing.xxl),
               const Divider(color: AppColors.divider),
 
-              // Account & Preferences section
-              _AccountSection(context: context),
+              // Preferences — every row does something real
+              _PreferencesSection(),
 
               const SizedBox(height: AppSpacing.xxxl),
             ],
@@ -61,7 +66,10 @@ class _ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 32, 0, 24),
+      padding: const EdgeInsets.only(
+        top: AppSpacing.xxxl,
+        bottom: AppSpacing.xxl,
+      ),
       child: Center(
         child: Column(
           children: [
@@ -72,9 +80,9 @@ class _ProfileHeader extends StatelessWidget {
               onBackgroundImageError: (_, _) {},
               child: null,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: AppSpacing.md),
             Text(user.name, style: AppTextStyles.headlineLarge),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               'Reading since ${user.memberSince}',
               style: AppTextStyles.bodySmall,
@@ -87,32 +95,39 @@ class _ProfileHeader extends StatelessWidget {
 }
 
 class _StatsRow extends StatelessWidget {
-  final UserProfile user;
-  const _StatsRow({required this.user});
+  final ShelfState shelf;
+
+  const _StatsRow({required this.shelf});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenPadding,
+      ),
       child: Row(
         children: [
           _StatItem(
-              value: '${user.booksRead}', label: 'BOOKS READ'),
-          _Divider(),
+            value: '${shelf.finishedBooks.length}',
+            label: 'FINISHED',
+          ),
+          const _VDivider(),
           _StatItem(
-              value: _formatPages(user.totalPages), label: 'PAGES'),
-          _Divider(),
+            value: '${shelf.readingBooks.length}',
+            label: 'READING',
+          ),
+          const _VDivider(),
           _StatItem(
-              value: '${user.currentStreakDays} days', label: 'STREAK'),
+            value: _formatPages(shelf.totalPagesRead),
+            label: 'PAGES READ',
+          ),
         ],
       ),
     );
   }
 
-  String _formatPages(int pages) {
-    if (pages >= 1000) {
-      return '${(pages / 1000).toStringAsFixed(1)}K';
-    }
+  static String _formatPages(int pages) {
+    if (pages >= 1000) return '${(pages / 1000).toStringAsFixed(1)}K';
     return '$pages';
   }
 }
@@ -120,6 +135,7 @@ class _StatsRow extends StatelessWidget {
 class _StatItem extends StatelessWidget {
   final String value;
   final String label;
+
   const _StatItem({required this.value, required this.label});
 
   @override
@@ -128,104 +144,10 @@ class _StatItem extends StatelessWidget {
       child: Column(
         children: [
           Text(value, style: AppTextStyles.headlineLarge),
-          const SizedBox(height: 4),
-          Text(label, style: AppTextStyles.sectionHeader.copyWith(fontSize: 10)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Divider extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 36,
-      color: AppColors.divider,
-      margin: const EdgeInsets.symmetric(horizontal: 8),
-    );
-  }
-}
-
-class _CurrentlyReadingSection extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final book = MockBooks.currentlyReading;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenPadding, 20, AppSpacing.screenPadding, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('CURRENTLY READING',
-              style: AppTextStyles.sectionHeader.copyWith(fontSize: 11)),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => BookDetailScreen(book: book),
-              ),
-            ),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.border),
-                borderRadius: BorderRadius.circular(AppRadii.lg),
-              ),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: Image.network(
-                      book.coverUrl,
-                      width: 44,
-                      height: 60,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 44,
-                        height: 60,
-                        color: AppColors.primaryLight,
-                        child: const Icon(Icons.book,
-                            size: 20, color: AppColors.primary),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(book.title,
-                            style: AppTextStyles.titleMedium.copyWith(
-                                fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 2),
-                        Text(book.author,
-                            style: AppTextStyles.bodySmall),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(100),
-                          child: LinearProgressIndicator(
-                            value: book.progressPercent,
-                            minHeight: 3,
-                            backgroundColor: AppColors.progressTrack,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                                AppColors.progressBar),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${(book.progressPercent * 100).toStringAsFixed(0)}% read',
-                          style: AppTextStyles.caption,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            label,
+            style: AppTextStyles.sectionHeader.copyWith(fontSize: 10),
           ),
         ],
       ),
@@ -233,29 +155,162 @@ class _CurrentlyReadingSection extends StatelessWidget {
   }
 }
 
-class _ReadingGoalSection extends StatelessWidget {
-  final UserProfile user;
-  const _ReadingGoalSection({required this.user});
+class _VDivider extends StatelessWidget {
+  const _VDivider();
 
   @override
   Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 36,
+      color: AppColors.divider,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+    );
+  }
+}
+
+class _CurrentlyReadingSection extends StatelessWidget {
+  final ShelfState shelf;
+
+  const _CurrentlyReadingSection({required this.shelf});
+
+  @override
+  Widget build(BuildContext context) {
+    final book = shelf.currentlyReading;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenPadding,
+        AppSpacing.xl,
+        AppSpacing.screenPadding,
+        AppSpacing.xl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('2026 READING GOAL',
-              style: AppTextStyles.sectionHeader.copyWith(fontSize: 11)),
-          const SizedBox(height: 16),
+          Text('CURRENTLY READING', style: AppTextStyles.sectionHeader),
+          const SizedBox(height: AppSpacing.md),
+          if (book == null)
+            Text(
+              'Nothing in progress right now.',
+              style: AppTextStyles.bodyMedium,
+            )
+          else
+            _CurrentBookCard(book: book),
+        ],
+      ),
+    );
+  }
+}
+
+class _CurrentBookCard extends StatelessWidget {
+  final ShelfBook book;
+
+  const _CurrentBookCard({required this.book});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => BookDetailScreen(book: book)),
+      ),
+      borderRadius: BorderRadius.circular(AppRadii.lg),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: Image.network(
+                book.coverUrl,
+                width: 44,
+                height: 60,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  width: 44,
+                  height: 60,
+                  color: AppColors.primaryLight,
+                  child: const Icon(
+                    Icons.book,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    book.title,
+                    style: AppTextStyles.titleMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(book.author, style: AppTextStyles.bodySmall),
+                  const SizedBox(height: AppSpacing.sm),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(100),
+                    child: LinearProgressIndicator(
+                      value: book.progressPercent,
+                      minHeight: 3,
+                      backgroundColor: AppColors.progressTrack,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.progressBar,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    '${book.progressPercentInt}% read',
+                    style: AppTextStyles.caption,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReadingGoalSection extends StatelessWidget {
+  final ShelfState shelf;
+
+  const _ReadingGoalSection({required this.shelf});
+
+  @override
+  Widget build(BuildContext context) {
+    final goal = shelf.readingGoal;
+    final done = shelf.finishedBooks.length;
+    final progress = goal > 0 ? (done / goal).clamp(0.0, 1.0) : 0.0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenPadding,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('READING GOAL', style: AppTextStyles.sectionHeader),
+          const SizedBox(height: AppSpacing.lg),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             decoration: BoxDecoration(
               border: Border.all(color: AppColors.border),
               borderRadius: BorderRadius.circular(AppRadii.lg),
             ),
             child: Row(
               children: [
-                // Circular progress
                 SizedBox(
                   width: 56,
                   height: 56,
@@ -263,14 +318,15 @@ class _ReadingGoalSection extends StatelessWidget {
                     alignment: Alignment.center,
                     children: [
                       CircularProgressIndicator(
-                        value: user.goalProgress.clamp(0.0, 1.0),
+                        value: progress,
                         strokeWidth: 5,
                         backgroundColor: AppColors.progressTrack,
                         valueColor: const AlwaysStoppedAnimation<Color>(
-                            AppColors.primary),
+                          AppColors.primary,
+                        ),
                       ),
                       Text(
-                        '${(user.goalProgress * 100).toInt()}%',
+                        '${(progress * 100).round()}%',
                         style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
@@ -280,18 +336,18 @@ class _ReadingGoalSection extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: AppSpacing.lg),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${user.booksCompletedThisYear} of ${user.readingGoal} books',
+                        '$done of $goal books',
                         style: AppTextStyles.headlineSmall,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
-                        'On track to finish 3 weeks early',
+                        _remainingLabel(done, goal),
                         style: AppTextStyles.bodySmall,
                       ),
                     ],
@@ -304,51 +360,47 @@ class _ReadingGoalSection extends StatelessWidget {
       ),
     );
   }
+
+  /// Derived from the real numbers rather than a hardcoded promise.
+  static String _remainingLabel(int done, int goal) {
+    final left = goal - done;
+    if (left <= 0) return 'Goal reached';
+    return '$left to go';
+  }
 }
 
-class _AccountSection extends StatelessWidget {
-  final BuildContext context;
-  const _AccountSection({required this.context});
-
+class _PreferencesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final items = [
-      ('Notifications', Icons.notifications_outlined),
-      ('Reading reminders', Icons.alarm_outlined),
-      ('Display preferences', Icons.palette_outlined),
-      ('Export data', Icons.download_outlined),
-      ('About', Icons.info_outlined),
-    ];
-
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenPadding,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: AppSpacing.xl),
-          Text('ACCOUNT & PREFERENCES',
-              style: AppTextStyles.sectionHeader.copyWith(fontSize: 11)),
-          const SizedBox(height: 12),
-          ...items.map((item) => _PrefRow(
-                label: item.$1,
-                icon: item.$2,
-                onTap: () {
-                  if (item.$1 == 'Notifications' ||
-                      item.$1 == 'Reading reminders' ||
-                      item.$1 == 'Display preferences' ||
-                      item.$1 == 'Export data' ||
-                      item.$1 == 'About') {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const SettingsScreen(),
-                      ),
-                    );
-                  }
-                },
-              )),
+          Text('PREFERENCES', style: AppTextStyles.sectionHeader),
+          const SizedBox(height: AppSpacing.md),
+          _PrefRow(
+            label: 'Appearance',
+            icon: Icons.palette_outlined,
+            onTap: () => _openSettings(context),
+          ),
+          _PrefRow(
+            label: 'Reading goal',
+            icon: Icons.flag_outlined,
+            onTap: () => _openSettings(context),
+          ),
         ],
       ),
+    );
+  }
+
+  static void _openSettings(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SettingsScreen()),
     );
   }
 }
@@ -366,7 +418,8 @@ class _PrefRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // Phase 0 found `icon` was accepted but never rendered.
+    return InkWell(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -375,10 +428,15 @@ class _PrefRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            Icon(icon, size: 20, color: AppColors.textSecondary),
+            const SizedBox(width: AppSpacing.md),
             Text(label, style: AppTextStyles.bodyLarge),
             const Spacer(),
-            const Icon(Icons.chevron_right,
-                size: 20, color: AppColors.textTertiary),
+            const Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: AppColors.textTertiary,
+            ),
           ],
         ),
       ),

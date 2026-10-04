@@ -1,6 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Shelf loads book covers and cover images from remote URLs at runtime, so
+         network access is a core requirement of every build variant (including
+         release). Declared here — in the main manifest — so debug, profile and
+         release all inherit it from a single source of truth. Previously this
+         permission only existed in the debug/profile overlays, which meant
+         release builds silently fell back to placeholder covers. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="shelf"
+        android:label="Shelf"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

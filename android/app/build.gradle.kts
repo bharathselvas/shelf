@@ -1,11 +1,63 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// ---------------------------------------------------------------------------
+// Release signing
+//
+// Release signing credentials are NEVER stored in this repository. They are
+// supplied from outside the build, in one of two ways:
+//
+//   1. android/key.properties  (git-ignored; see key.properties.example)
+//        storeFile=...
+//        storePassword=...
+//        keyAlias=...
+//        keyPassword=...
+//
+//   2. Environment variables (preferred for CI, where no file is checked out)
+//        SHELF_KEYSTORE_STORE_FILE
+//        SHELF_KEYSTORE_STORE_PASSWORD
+//        SHELF_KEYSTORE_KEY_ALIAS
+//        SHELF_KEYSTORE_KEY_PASSWORD
+//
+// If release credentials are absent, release tasks fail with an explicit error
+// instead of silently signing with the debug key.
+// ---------------------------------------------------------------------------
+val releaseSigningKeys = listOf(
+    "storeFile" to "SHELF_KEYSTORE_STORE_FILE",
+    "storePassword" to "SHELF_KEYSTORE_STORE_PASSWORD",
+    "keyAlias" to "SHELF_KEYSTORE_KEY_ALIAS",
+    "keyPassword" to "SHELF_KEYSTORE_KEY_PASSWORD",
+)
+
+val releaseSigningPropertiesFile = rootProject.file("key.properties")
+val releaseSigningProperties = Properties().apply {
+    if (releaseSigningPropertiesFile.exists()) {
+        FileInputStream(releaseSigningPropertiesFile).use { load(it) }
+    }
+}
+
+fun releaseSigningValue(key: String): String? {
+    val fromFile = releaseSigningProperties.getProperty(key)?.trim()
+    if (!fromFile.isNullOrEmpty()) return fromFile
+    val envName = releaseSigningKeys.first { it.first == key }.second
+    val fromEnv = System.getenv(envName)?.trim()
+    return fromEnv?.takeIf { it.isNotEmpty() }
+}
+
+val missingReleaseSigningKeys = releaseSigningKeys.map { it.first }
+    .filter { releaseSigningValue(it) == null }
+
 android {
-    namespace = "com.shelf.shelf"
+    // Application identity. This is a neutral project identifier, not a claim of
+    // ownership over any real domain. Confirm or replace it with the project's
+    // final store identity before distribution (see README).
+    namespace = "app.shelf.reader"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,10 +67,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.shelf.shelf"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "app.shelf.reader"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
@@ -29,14 +78,56 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (missingReleaseSigningKeys.isEmpty()) {
+            create("release") {
+                storeFile = file(releaseSigningValue("storeFile")!!)
+                storePassword = releaseSigningValue("storePassword")
+                keyAlias = releaseSigningValue("keyAlias")
+                keyPassword = releaseSigningValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Intentionally NOT defaulted to the debug signing config. A release
+            // build without proper credentials must fail loudly rather than
+            // produce an artifact signed with a throwaway key.
+            if (missingReleaseSigningKeys.isEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }
+
+// Guard rail: any release task without complete credentials fails with an
+// actionable message. Debug builds are unaffected.
+val validateReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Fails if release signing credentials are missing or incomplete."
+    doLast {
+        if (missingReleaseSigningKeys.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    appendLine("Release signing credentials are missing or incomplete.")
+                    appendLine("Missing: ${missingReleaseSigningKeys.joinToString(", ")}")
+                    appendLine()
+                    appendLine("Provide them either as android/key.properties (git-ignored,")
+                    appendLine("see android/key.properties.example) or via environment variables:")
+                    releaseSigningKeys.forEach { (key, env) ->
+                        appendLine("  $env  ->  $key")
+                    }
+                    appendLine()
+                    appendLine("Refusing to build a release artifact signed with the debug key.")
+                }
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }
+    .configureEach { dependsOn(validateReleaseSigning) }
 
 kotlin {
     compilerOptions {

@@ -1,176 +1,245 @@
 import 'package:flutter/material.dart';
+
+import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/constants/app_spacing.dart';
-import '../../../../mock/mock_books.dart';
-import '../../../../mock/models/book.dart';
+import '../../../../app/state/shelf_state.dart';
+import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
+import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../widgets/page_stepper_widget.dart';
 import '../widgets/reading_progress_bar.dart';
 
-class HomeScreen extends StatefulWidget {
+/// Home shows the book currently being read, straight from the shared state.
+///
+/// When nothing is being read it says so, rather than inventing a book.
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  int _currentPage = MockBooks.currentlyReading.currentPage;
-
-  void _changePage(int delta) {
-    setState(() {
-      final book = MockBooks.currentlyReading;
-      _currentPage = (_currentPage + delta).clamp(0, book.totalPages);
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final book = MockBooks.currentlyReading;
-    final progress = _currentPage / book.totalPages;
+    final shelf = ShelfScope.of(context);
+    final book = shelf.currentlyReading;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              const SizedBox(height: AppSpacing.xl),
-              // Book cover
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.screenPadding),
-                child: GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => BookDetailScreen(book: book),
-                    ),
-                  ),
-                  child: AspectRatio(
-                    aspectRatio: 0.65,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      child: Image.network(
-                        book.coverUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            _BookCoverFallback(book: book),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-
-              // Title and author
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.screenPadding),
-                child: Column(
-                  children: [
-                    Text(
-                      book.title,
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.headlineLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      book.author,
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.bodyMedium,
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Progress bar with label
-                    ReadingProgressBar(
-                      progress: progress,
-                      label: '$_currentPage of ${book.totalPages} pages'
-                          ' (${(progress * 100).toStringAsFixed(0)}%)',
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Page stepper row
-                    PageStepperWidget(
-                      label: 'Ended on page',
-                      currentPage: _currentPage,
-                      onDecrement: () => _changePage(-1),
-                      onIncrement: () => _changePage(1),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-
-                    // Log Progress button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          // TODO: OpenCode — connect to Supabase reading progress save
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Progress logged! ✓'),
-                              duration: Duration(seconds: 1),
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding:
-                              const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppRadii.lg),
-                          ),
-                        ),
-                        child: Text(
-                          'Log Progress',
-                          style: AppTextStyles.headlineSmall.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xxxl),
-            ],
-          ),
-        ),
+        child: book == null
+            ? const _NoCurrentBook()
+            : _Reading(book: book),
       ),
     );
   }
 }
 
-class _BookCoverFallback extends StatelessWidget {
-  final Book book;
-  const _BookCoverFallback({required this.book});
+class _Reading extends StatefulWidget {
+  final ShelfBook book;
+
+  const _Reading({required this.book});
+
+  @override
+  State<_Reading> createState() => _ReadingState();
+}
+
+class _ReadingState extends State<_Reading> {
+  /// Page the user has stepped to but not yet logged. `null` means the shown
+  /// page is the saved page. This is what makes "Log Progress" a real commit
+  /// instead of a decorative button.
+  int? _draft;
+
+  @override
+  void didUpdateWidget(covariant _Reading oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Saved progress changed elsewhere — a stale draft would be misleading.
+    if (oldWidget.book.currentPage != widget.book.currentPage) {
+      _draft = null;
+    }
+  }
+
+  int get _page => _draft ?? widget.book.currentPage;
+
+  bool get _hasUnloggedChange =>
+      _draft != null && _draft != widget.book.currentPage;
+
+  void _step(int delta) {
+    final max = widget.book.totalPages > 0 ? widget.book.totalPages : 0;
+    final next = _page + delta;
+    setState(() => _draft = next < 0 ? 0 : (next > max ? max : next));
+  }
+
+  void _logProgress() async {
+    final shelf = ShelfScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (!_hasUnloggedChange) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No change to log')),
+      );
+      return;
+    }
+    final page = _page;
+    final total = widget.book.totalPages;
+    await shelf.updatePage(widget.book.id, page);
+    if (!mounted) return;
+    setState(() => _draft = null);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Logged page $page of $total'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFD4B896), Color(0xFF8B7355)],
-        ),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            book.title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              height: 1.3,
+    final book = widget.book;
+    final saved = book.currentPage;
+    final preview = _page;
+
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          const SizedBox(height: AppSpacing.xl),
+
+          // Book cover — single shared widget so Home, Shelf grid and
+          // Detail all render the same aspect ratio, radius and fallback.
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenPadding,
+            ),
+            child: InkWell(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => BookDetailScreen(book: book),
+                ),
+              ),
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              child: BookCoverWidget(book: book.book, borderRadius: AppRadii.md),
             ),
           ),
+          const SizedBox(height: AppSpacing.xl),
+
+          // Title and author
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenPadding,
+            ),
+            child: Column(
+              children: [
+                Text(
+                  book.title,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.headlineLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  book.author,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // Saved progress
+                ReadingProgressBar(
+                  progress: book.progressPercent,
+                  label: book.progressLabel,
+                ),
+                const SizedBox(height: AppSpacing.xl),
+
+                // Page stepper — stages a page, committed by "Log Progress"
+                PageStepperWidget(
+                  label: 'Ended on page',
+                  currentPage: preview,
+                  onDecrement: () => _step(-1),
+                  onIncrement: () => _step(1),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+
+                // Log Progress
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _logProgress,
+                    child: Text(
+                      'Log Progress',
+                      style: AppTextStyles.headlineSmall.copyWith(
+                        color: AppColors.textOnPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Marks the unlogged page as saved progress.
+                if (_hasUnloggedChange) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Unsaved — page $preview, still saved at $saved',
+                    style: AppTextStyles.caption,
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+
+                // Secondary route to the detail screen
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BookDetailScreen(book: book),
+                      ),
+                    ),
+                    child: Text(
+                      'Book Details',
+                      style: AppTextStyles.headlineSmall.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxxl),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoCurrentBook extends StatelessWidget {
+  const _NoCurrentBook();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.screenPadding,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.auto_stories_outlined,
+              size: 56,
+              color: AppColors.navInactive,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              "You're not reading anything yet",
+              textAlign: TextAlign.center,
+              style: AppTextStyles.headlineSmall,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Add a book from the Shelf tab to start tracking progress.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMedium,
+            ),
+          ],
         ),
       ),
     );

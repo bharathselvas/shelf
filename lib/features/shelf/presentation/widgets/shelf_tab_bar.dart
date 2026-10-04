@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 
@@ -20,14 +21,17 @@ class ShelfTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.screenPadding,
+      ),
       child: Row(
         children: List.generate(tabs.length, (i) {
           final isSelected = i == selectedIndex;
-          return GestureDetector(
+          return InkWell(
             onTap: () => onTabSelected(i),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
             child: Container(
-              margin: const EdgeInsets.only(right: 24),
+              margin: const EdgeInsets.only(right: AppSpacing.xxl),
               padding: const EdgeInsets.only(bottom: 6),
               decoration: BoxDecoration(
                 border: Border(

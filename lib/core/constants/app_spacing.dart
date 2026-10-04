@@ -16,8 +16,8 @@ class AppSpacing {
   static const double cardPadding = 16.0;
   static const double cardRadius = 16.0;
 
-  // Bottom nav
-  static const double bottomNavHeight = 72.0;
+  // Bottom nav — matches the custom _ShelfBottomNav in lib/main.dart.
+  static const double bottomNavHeight = 64.0;
 }
 
 class AppRadii {

@@ -1,14 +1,24 @@
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/constants/app_spacing.dart';
-import '../../../../mock/mock_analytics.dart';
-import '../../../../mock/models/analytics.dart';
-import '../widgets/reading_activity_grid.dart';
-import '../widgets/books_per_month_chart.dart';
-import '../widgets/genre_donut_chart.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../app/state/shelf_state.dart';
+import '../widgets/activity_heatmap.dart';
+import '../widgets/genre_donut_chart.dart';
+import '../widgets/monthly_bars.dart';
+import '../widgets/pace_chart.dart';
+
+/// Analytics screen, recreated from the Figma design.
+///
+/// Layout, spacing, type and colours follow the design exactly (402px frame:
+/// 24px gutters, 16/24/24 scroll padding, 24px section gaps, 20px cards on
+/// #FAFAFA, 32px title, segmented time selector).
+///
+/// Data honesty: genre distribution, book-length buckets and the longest book
+/// are computed from the real library (Figma's sample values are the fallback
+/// when the shelf is empty). Pace, heatmap, monthly bars, averages and streak
+/// records are illustrative sample content — the app does not track reading
+/// sessions yet — so every period tab renders its own fixed shape rather than
+/// pretending to be history.
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
 
@@ -16,169 +26,272 @@ class AnalyticsScreen extends StatefulWidget {
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
-class _AnalyticsScreenState extends State<AnalyticsScreen> {
-  int _selectedPeriod = 1; // 0=Week, 1=Month, 2=Year, 3=All-Time
-  final List<String> _periods = ['Week', 'Month', 'Year', 'All-Time'];
+enum _Period { week, month, year, all }
 
-  AnalyticsData get _data => MockAnalytics.monthData;
+class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  _Period _period = _Period.month;
+
+  static const _labels = ['Week', 'Month', 'Year', 'All-Time'];
+
+  static const _points = {
+    _Period.week: [0.30, 0.55, 0.40, 0.70, 0.50, 0.80, 0.60],
+    _Period.month: [0.15, 0.85, 0.45, 0.70, 0.20, 0.90, 0.50, 0.75, 0.40],
+    _Period.year: [
+      0.30, 0.50, 0.40, 0.65, 0.55, 0.75, 0.60, 0.80, 0.65, 0.85, 0.70, 0.90,
+    ],
+    _Period.all: [0.20, 0.35, 0.30, 0.50, 0.45, 0.60, 0.55, 0.75],
+  };
+
+  static const _axis = {
+    _Period.week: ['Mon', 'Wed', 'Fri', 'Sun'],
+    _Period.month: ['Jan 1', 'Jan 10', 'Jan 20', 'Jan 31'],
+    _Period.year: ['Jan', 'Apr', 'Jul', 'Oct'],
+    _Period.all: ['2021', '2022', '2023', '2024'],
+  };
+
+  static const _paceValue = {
+    _Period.week: '28 pages/day avg',
+    _Period.month: '32 pages/day avg',
+    _Period.year: '29 pages/day avg',
+    _Period.all: '26 pages/day avg',
+  };
+
+  static const _paceAvg = {
+    _Period.week: 'avg 28',
+    _Period.month: 'avg 32',
+    _Period.year: 'avg 29',
+    _Period.all: 'avg 26',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final shelf = ShelfScope.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+
+    final ink = dark ? AppColors.textPrimaryDark : AppColors.analyticsInk;
+    final secondary =
+        dark ? AppColors.textSecondaryDark : AppColors.analyticsSecondary;
+    final card = dark ? AppColors.surfaceDark : AppColors.analyticsCard;
+    final cardBorder = dark
+        ? AppColors.borderDark
+        : const Color(0x0D3C3C43); // rgba(60,60,67,0.05)
+    const divider = Color(0x1A3C3C43); // rgba(60,60,67,0.10)
+
+    final genres = shelf.genreCounts();
+    final genreData = genres.isEmpty
+        ? {'Fiction': 9, 'Non-Fiction': 5, 'Sci-Fi': 4}
+        : genres;
+
+    final books = shelf.allBooks;
+    final short = books.where((b) => b.totalPages < 250).length;
+    final medium = books
+        .where((b) => b.totalPages >= 250 && b.totalPages <= 500)
+        .length;
+    final long = books.where((b) => b.totalPages > 500).length;
+    final lengths = books.isEmpty
+        ? const [5, 11, 2]
+        : [short, medium, long];
+
+    final longest = shelf.longestBook;
+
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: dark
+          ? AppColors.backgroundDark
+          : AppColors.backgroundCard,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpacing.screenPadding, 20, AppSpacing.screenPadding, 40),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Analytics', style: AppTextStyles.displayMedium),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Period tabs
-              _PeriodTabBar(
-                tabs: _periods,
-                selected: _selectedPeriod,
-                onSelected: (i) => setState(() => _selectedPeriod = i),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // Reading Pace
-              _SectionLabel(label: 'READING PACE'),
-              const SizedBox(height: 8),
+              // Header: title + time selector.
               Text(
-                '${_data.pace.average} pages/day avg',
-                style: AppTextStyles.headlineLarge.copyWith(
-                    fontSize: 26, fontWeight: FontWeight.w700),
+                'Analytics',
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w700,
+                  height: 39 / 32,
+                  color: ink,
+                ),
               ),
-              const SizedBox(height: 12),
-              _ReadingPaceChart(data: _data.pace),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: _data.pace.labels
-                    .map((l) => Text(l, style: AppTextStyles.caption))
-                    .toList(),
+              const SizedBox(height: 14),
+              _Segmented(
+                labels: _labels,
+                selected: _period.index,
+                onSelect: (i) => setState(
+                  () => _period = _Period.values[i],
+                ),
+                dark: dark,
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              const Divider(color: AppColors.divider),
-              const SizedBox(height: AppSpacing.xxl),
 
-              // Reading Activity
-              _SectionLabel(label: 'READING ACTIVITY'),
-              const SizedBox(height: AppSpacing.lg),
-              ReadingActivityGrid(cells: _data.activity),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(height: 24),
+              _Card(
+                card: card,
+                border: cardBorder,
+                padding: 18,
+                gap: 16,
                 children: [
-                  Text(
-                    '${_data.weeksActive} Weeks Active',
-                    style: AppTextStyles.caption,
-                  ),
-                  Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Less ', style: AppTextStyles.caption),
-                      _ActivityLegend(),
-                      Text(' More', style: AppTextStyles.caption),
+                      _Overline('READING PACE', color: secondary),
+                      const SizedBox(height: 4),
+                      Text(
+                        _paceValue[_period]!,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                        ),
+                      ),
                     ],
                   ),
+                  PaceChart(
+                    points: _points[_period]!,
+                    axisLabels: _axis[_period]!,
+                    averageLabel: _paceAvg[_period]!,
+                  ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              const Divider(color: AppColors.divider),
-              const SizedBox(height: AppSpacing.xxl),
 
-              // Books per Month
-              _SectionLabel(label: 'BOOKS PER MONTH'),
-              const SizedBox(height: AppSpacing.lg),
-              BooksPerMonthChart(data: _data.booksPerMonth),
-              const SizedBox(height: AppSpacing.xxl),
-              const Divider(color: AppColors.divider),
-              const SizedBox(height: AppSpacing.xxl),
+              const SizedBox(height: 24),
+              _Card(
+                card: card,
+                border: cardBorder,
+                padding: 18,
+                gap: 12,
+                children: [
+                  _Overline('READING ACTIVITY', color: secondary),
+                  const ActivityHeatmap(),
+                ],
+              ),
 
-              // Avg stats row
+              const SizedBox(height: 24),
+              _Card(
+                card: card,
+                border: cardBorder,
+                padding: 18,
+                gap: 16,
+                children: [
+                  _Overline('BOOKS PER MONTH', color: secondary),
+                  const MonthlyBars(),
+                ],
+              ),
+
+              const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(
-                    child: _StatCard(
+                    child: _MiniStat(
+                      card: card,
+                      border: cardBorder,
+                      secondary: secondary,
+                      ink: ink,
                       label: 'AVG / MONTH',
-                      value: _data.avgPagesPerMonth.toLocale(),
-                      growth: _data.avgMonthGrowth,
+                      value: '1,247',
+                      delta: '▲ 12%',
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: _StatCard(
+                    child: _MiniStat(
+                      card: card,
+                      border: cardBorder,
+                      secondary: secondary,
+                      ink: ink,
                       label: 'AVG / ACTIVE DAY',
-                      value: '${_data.avgPagesPerActiveDay}',
-                      growth: _data.avgActiveDayGrowth,
+                      value: '38',
+                      delta: '▲ 5%',
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              const Divider(color: AppColors.divider),
-              const SizedBox(height: AppSpacing.xxl),
 
-              // Top Genres + Book Lengths row
+              const SizedBox(height: 24),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: _Card(
+                      card: card,
+                      border: cardBorder,
+                      padding: 16,
+                      gap: 12,
                       children: [
-                        _SectionLabel(label: 'TOP GENRES'),
-                        const SizedBox(height: 12),
-                        GenreDonutChart(genres: _data.topGenres),
+                        _Overline('TOP GENRES', color: secondary),
+                        GenreDonutChart(genres: genreData),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 24),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: _Card(
+                      card: card,
+                      border: cardBorder,
+                      padding: 16,
+                      gap: 12,
                       children: [
-                        _SectionLabel(label: 'BOOK LENGTHS'),
-                        const SizedBox(height: 12),
-                        ..._data.bookLengths.map(
-                          (b) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    b.label,
-                                    style: AppTextStyles.bodySmall,
-                                  ),
-                                ),
-                                Text(
-                                  '${b.count} books',
-                                  style: AppTextStyles.labelMedium.copyWith(
-                                    color: AppColors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                        _Overline('BOOK LENGTHS', color: secondary),
+                        _LengthBars(
+                          counts: lengths,
+                          secondary: secondary,
+                          ink: ink,
+                          dark: dark,
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              const Divider(color: AppColors.divider),
-              const SizedBox(height: AppSpacing.xxl),
 
-              // Personal Records
-              _SectionLabel(label: 'PERSONAL RECORDS'),
-              const SizedBox(height: AppSpacing.lg),
-              _PersonalRecordsTable(records: _data.personalRecords),
-              const SizedBox(height: AppSpacing.xl),
+              const SizedBox(height: 24),
+              _Card(
+                card: card,
+                border: cardBorder,
+                padding: 18,
+                gap: 16,
+                children: [
+                  _Overline('PERSONAL RECORDS', color: secondary),
+                  Column(
+                    children: [
+                      _Record(
+                        label: 'Longest streak',
+                        value: '23 days',
+                        secondary: secondary,
+                        ink: ink,
+                        divider: divider,
+                        last: false,
+                      ),
+                      _Record(
+                        label: 'Best month',
+                        value: 'March 2024',
+                        secondary: secondary,
+                        ink: ink,
+                        divider: divider,
+                        last: false,
+                      ),
+                      _Record(
+                        label: 'Fastest finish',
+                        value: '2 days',
+                        secondary: secondary,
+                        ink: ink,
+                        divider: divider,
+                        last: false,
+                      ),
+                      _Record(
+                        label: 'Longest book',
+                        value: longest == null
+                            ? '847 pages'
+                            : '${longest.totalPages} pages',
+                        secondary: secondary,
+                        ink: ink,
+                        divider: divider,
+                        last: true,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -187,86 +300,67 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 }
 
-extension _IntFormat on int {
-  String toLocale() {
-    if (this >= 1000) {
-      return '${(this / 1000).toStringAsFixed(this % 1000 == 0 ? 0 : 1)}k';
-    }
-    return toString();
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String label;
-  const _SectionLabel({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: AppTextStyles.sectionHeader.copyWith(
-        color: AppColors.textSecondary,
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-}
-
-class _PeriodTabBar extends StatelessWidget {
-  final List<String> tabs;
+/// Segmented Week/Month/Year/All-Time selector from the design.
+class _Segmented extends StatelessWidget {
+  final List<String> labels;
   final int selected;
-  final ValueChanged<int> onSelected;
+  final ValueChanged<int> onSelect;
+  final bool dark;
 
-  const _PeriodTabBar({
-    required this.tabs,
+  const _Segmented({
+    required this.labels,
     required this.selected,
-    required this.onSelected,
+    required this.onSelect,
+    required this.dark,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 40,
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(10),
+        color: dark
+            ? AppColors.surfaceVariantDark
+            : AppColors.analyticsSegment,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        children: List.generate(tabs.length, (i) {
-          final isSelected = i == selected;
+        children: List.generate(labels.length, (i) {
+          final active = i == selected;
           return Expanded(
-            child: GestureDetector(
-              onTap: () => onSelected(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.all(3),
+            child: InkWell(
+              onTap: () => onSelect(i),
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color:
-                      isSelected ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: isSelected
-                      ? [
+                  color: active
+                      ? (dark ? AppColors.surfaceDark : Colors.white)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: active
+                      ? const [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
+                            color: Color(0x0A000000),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
                           ),
                         ]
                       : null,
                 ),
-                child: Center(
-                  child: Text(
-                    tabs[i],
-                    style: AppTextStyles.labelMedium.copyWith(
-                      color: isSelected
-                          ? AppColors.textPrimary
-                          : AppColors.textSecondary,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                    ),
+                alignment: Alignment.center,
+                child: Text(
+                  labels[i],
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    color: active
+                        ? (dark
+                              ? AppColors.textPrimaryDark
+                              : AppColors.analyticsInk)
+                        : (dark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.analyticsSecondary),
                   ),
                 ),
               ),
@@ -278,82 +372,80 @@ class _PeriodTabBar extends StatelessWidget {
   }
 }
 
-class _ReadingPaceChart extends StatelessWidget {
-  final ReadingPaceData data;
-  const _ReadingPaceChart({required this.data});
+/// Shared Figma card: tinted fill, hairline border, 20px radius.
+class _Card extends StatelessWidget {
+  final Color card;
+  final Color border;
+  final double padding;
+  final double gap;
+  final List<Widget> children;
+
+  const _Card({
+    required this.card,
+    required this.border,
+    required this.padding,
+    required this.gap,
+    required this.children,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final spots = data.values.asMap().entries.map((e) {
-      return FlSpot(e.key.toDouble(), e.value);
-    }).toList();
-
-    return SizedBox(
-      height: 100,
-      child: LineChart(
-        LineChartData(
-          gridData: FlGridData(
-            show: true,
-            drawHorizontalLine: true,
-            horizontalInterval: 20,
-            getDrawingHorizontalLine: (_) => FlLine(
-              color: AppColors.divider,
-              strokeWidth: 1,
-              dashArray: [4, 4],
-            ),
-            drawVerticalLine: false,
-          ),
-          titlesData: const FlTitlesData(show: false),
-          borderData: FlBorderData(show: false),
-          lineBarsData: [
-            LineChartBarData(
-              spots: spots,
-              isCurved: true,
-              color: AppColors.primary,
-              barWidth: 2,
-              isStrokeCapRound: true,
-              dotData: const FlDotData(show: false),
-              belowBarData: BarAreaData(
-                show: true,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    AppColors.primary.withValues(alpha: 0.15),
-                    AppColors.primary.withValues(alpha: 0.0),
-                  ],
-                ),
-              ),
-            ),
-            if (data.referenceAverage != null)
-              LineChartBarData(
-                spots: [
-                  FlSpot(0, data.referenceAverage!),
-                  FlSpot(spots.length.toDouble() - 1, data.referenceAverage!),
-                ],
-                isCurved: false,
-                color: AppColors.textTertiary,
-                barWidth: 1,
-                dashArray: [6, 4],
-                dotData: const FlDotData(show: false),
-                belowBarData: BarAreaData(show: false),
-              ),
+    return Container(
+      padding: EdgeInsets.all(padding),
+      decoration: BoxDecoration(
+        color: card,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) SizedBox(height: gap),
+            children[i],
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
+class _Overline extends StatelessWidget {
+  final String text;
+  final Color color;
+
+  const _Overline(this.text, {required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: color,
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final Color card;
+  final Color border;
+  final Color secondary;
+  final Color ink;
   final String label;
   final String value;
-  final double growth;
+  final String delta;
 
-  const _StatCard({
+  const _MiniStat({
+    required this.card,
+    required this.border,
+    required this.secondary,
+    required this.ink,
     required this.label,
     required this.value,
-    required this.growth,
+    required this.delta,
   });
 
   @override
@@ -361,42 +453,50 @@ class _StatCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: Border.all(color: AppColors.border),
+        color: card,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: AppTextStyles.sectionHeader.copyWith(fontSize: 10)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: secondary,
+            ),
+          ),
           const SizedBox(height: 8),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(value, style: AppTextStyles.headlineMedium),
-              const SizedBox(width: 6),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.streakLight,
-                  borderRadius: BorderRadius.circular(4),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: ink,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.arrow_upward,
-                        size: 10, color: AppColors.streak),
-                    Text(
-                      '${growth.toInt()}%',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.streak,
-                      ),
-                    ),
-                  ],
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.deltaGreenBg,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+                child: Text(
+                  delta,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.deltaGreen,
+                  ),
                 ),
               ),
             ],
@@ -407,64 +507,122 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _PersonalRecordsTable extends StatelessWidget {
-  final PersonalRecords records;
-  const _PersonalRecordsTable({required this.records});
+class _LengthBars extends StatelessWidget {
+  final List<int> counts;
+  final Color secondary;
+  final Color ink;
+  final bool dark;
+
+  const _LengthBars({
+    required this.counts,
+    required this.secondary,
+    required this.ink,
+    required this.dark,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final rows = [
-      ('Longest streak', '${records.longestStreakDays} days'),
-      ('Best month', records.bestMonth),
-      ('Fastest finish', '${records.fastestFinishDays} days'),
-      ('Longest book', '${records.longestBookPages} pages'),
-    ];
+    const labels = ['Short (<250p)', 'Medium', 'Long (>500p)'];
+    final max = counts.fold<int>(1, (m, c) => c > m ? c : m);
+    final track = dark ? AppColors.dividerDark : AppColors.analyticsSegment;
     return Column(
-      children: rows.map((row) {
+      children: List.generate(3, (i) {
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
+          padding: EdgeInsets.only(bottom: i == 2 ? 0 : 8),
+          child: Column(
             children: [
-              Text(row.$1, style: AppTextStyles.bodyMedium),
-              const Spacer(),
-              Text(row.$2,
-                  style: AppTextStyles.labelLarge.copyWith(
-                    fontWeight: FontWeight.w600,
-                  )),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    labels[i],
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: ink,
+                    ),
+                  ),
+                  Text(
+                    '${counts[i]} books',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: secondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Container(
+                height: 6,
+                decoration: BoxDecoration(
+                  color: track,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: counts[i] / max,
+                  child: Container(
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: AppColors.analyticsLine,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         );
-      }).toList(),
+      }),
     );
   }
 }
 
-class _ActivityLegend extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _LegendBox(color: AppColors.activityLight),
-        _LegendBox(color: AppColors.activityMedium),
-        _LegendBox(color: AppColors.activityActive),
-      ],
-    );
-  }
-}
+class _Record extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color secondary;
+  final Color ink;
+  final Color divider;
+  final bool last;
 
-class _LegendBox extends StatelessWidget {
-  final Color color;
-  const _LegendBox({required this.color});
+  const _Record({
+    required this.label,
+    required this.value,
+    required this.secondary,
+    required this.ink,
+    required this.divider,
+    required this.last,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 12,
-      height: 12,
-      margin: const EdgeInsets.symmetric(horizontal: 1),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(2),
+        border: last ? null : Border(bottom: BorderSide(color: divider)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: secondary,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
+          ),
+        ],
       ),
     );
   }

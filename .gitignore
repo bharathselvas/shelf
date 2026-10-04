@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Release signing secrets — NEVER commit these.
+# Template lives at android/key.properties.example
+android/key.properties
+**/key.properties
+**/*.jks
+**/*.keystore

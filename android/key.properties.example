@@ -1,0 +1,26 @@
+# Template for release signing credentials.
+#
+# Copy to android/key.properties and fill in real values.
+# `android/key.properties` is git-ignored — never commit it.
+#
+#   cp android/key.properties.example android/key.properties
+#
+# Prefer the environment-variable route in CI instead of writing this file:
+#
+#   SHELF_KEYSTORE_STORE_FILE
+#   SHELF_KEYSTORE_STORE_PASSWORD
+#   SHELF_KEYSTORE_KEY_ALIAS
+#   SHELF_KEYSTORE_KEY_PASSWORD
+#
+# Generate a keystore with (never commit the result):
+#
+#   keytool -genkey -v -keystore ~/keys/shelf-release.jks \
+#     -keyalg RSA -keysize 2048 -validity 10000 -alias shelf
+#
+# Release builds intentionally FAIL if these values are absent, rather than
+# falling back to the debug signing key.
+
+storeFile=/absolute/path/to/shelf-release.jks
+storePassword=
+keyAlias=shelf
+keyPassword=

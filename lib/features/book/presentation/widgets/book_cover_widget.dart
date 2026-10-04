@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shelf/mock/models/book.dart';
+import 'package:shelf/domain/models/book.dart';
+import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/core/theme/app_colors.dart';
 import 'package:shelf/core/theme/app_text_styles.dart';
 
@@ -62,8 +63,13 @@ class _FallbackCover extends StatelessWidget {
   ];
 
   List<Color> get _colors {
-    final idx = book.id.hashCode.abs() % _palettes.length;
-    return _palettes[idx];
+    // Deterministic across runs (String.hashCode is not stable), so the
+    // fallback colour never flickers between restarts.
+    var hash = 0;
+    for (final unit in book.id.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return _palettes[hash % _palettes.length];
   }
 
   @override
@@ -117,7 +123,7 @@ class _FallbackCover extends StatelessWidget {
 
 /// Grid card used in the Shelf/Library screen.
 class BookGridCard extends StatelessWidget {
-  final Book book;
+  final ShelfBook book;
   final VoidCallback onTap;
 
   const BookGridCard({
@@ -128,21 +134,14 @@ class BookGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.network(
-                book.coverUrl,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                errorBuilder: (_, _, _) => _FallbackCover(book: book),
-              ),
-            ),
+            child: BookCoverWidget(book: book.book, borderRadius: 8),
           ),
           const SizedBox(height: 6),
           Text(
@@ -172,7 +171,7 @@ class BookGridCard extends StatelessWidget {
 
 /// Thin vertical spine shown in the shelf header row.
 class BookSpineWidget extends StatelessWidget {
-  final Book book;
+  final ShelfBook book;
   final double width;
   final double height;
 
@@ -189,12 +188,16 @@ class BookSpineWidget extends StatelessWidget {
     Color(0xFF2D6A4F),
     Color(0xFF8B5CF6),
     Color(0xFFE76F51),
-    Color(0xFF2D6A4F),
     Color(0xFF457B9D),
+    Color(0xFFE9C46A),
   ];
 
   Color get _color {
-    return _spineColors[book.id.hashCode.abs() % _spineColors.length];
+    var hash = 0;
+    for (final unit in book.id.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return _spineColors[hash % _spineColors.length];
   }
 
   @override
