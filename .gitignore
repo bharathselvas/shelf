@@ -53,3 +53,9 @@ android/key.properties
 **/key.properties
 **/*.jks
 **/*.keystore
+
+# Local Supabase configuration — NEVER commit real credentials.
+# Copy dart-define.example.json to dart-define.json and fill it in locally.
+dart-define.json
+.env
+.env.*

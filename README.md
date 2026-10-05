@@ -70,6 +70,61 @@ flutter build apk --debug
 
 ---
 
+## Supabase setup
+
+| Area | Status |
+| ---- | ------ |
+| Supabase infrastructure / client init | READY |
+| Database schema | READY (migrations written, not applied) |
+| RLS policies | READY (migrations written, not applied) |
+| Real (Supabase) repositories | READY |
+| Authentication | NOT IMPLEMENTED (Phase 3.4) |
+
+The composition root picks the backend once, at startup:
+
+```text
+Supabase configured  -> Supabase repositories (books, shelf, profile)
+Supabase absent      -> in-memory mock repositories
+```
+
+No screen or widget ever asks which backend is active. Unconfigured builds,
+local UI work and tests all keep using the mocks — you never need a Supabase
+project to launch the app.
+
+**With Supabase configured, sign-in is required.** The `books` catalogue is
+world-readable, but `user_books` and `profiles` are protected by RLS and are
+only reachable for an authenticated session. Until Phase 3.4 adds
+authentication, a configured app reports that it has no reader and stops
+rather than inventing an identity or silently falling back to mock data.
+
+1. Create a project at [Supabase](https://supabase.com/dashboard) (or reuse one).
+2. Open **Project Settings → Data API**: copy the **Project URL** and the
+   **public publishable key** (`sb_publishable_…`; legacy `anon` key also
+   accepted via `SUPABASE_ANON_KEY`). Never use the `service_role` key.
+3. Provide them locally — pick one:
+   ```bash
+   cp dart-define.example.json dart-define.json
+   # edit dart-define.json with the real values, then:
+   flutter run --dart-define-from-file=dart-define.json
+   ```
+   or pass flags directly:
+   ```bash
+   flutter run \
+     --dart-define=SUPABASE_URL=https://your-project.supabase.co \
+     --dart-define=SUPABASE_PUBLISHABLE_KEY=your-public-publishable-key
+   ```
+4. Never commit real credentials: `dart-define.json`, `.env` and `.env.*`
+   are gitignored. Only `dart-define.example.json` (placeholders) is tracked.
+5. **NEVER** put `service_role`, database passwords, or JWT secrets in the
+   Flutter app — the public publishable key is the only key this client may
+   hold. The client runs as an ordinary user; the Phase 3.2 RLS policies, not
+   key secrecy, are what protect data.
+
+Without configuration the app prints a notice and keeps running on mocks;
+malformed configuration fails fast with a field-naming (value-free) error.
+
+---
+
 ## Release signing
 
 Release credentials are **never committed**. They are read from outside the
@@ -151,9 +206,16 @@ lib/
 ├── domain/                       Pure Dart — no Flutter imports
 │   ├── models/                   Book, ShelfBook, ReadingStatus, UserProfile
 │   └── repositories/             Book/Shelf/Profile contracts
-├── data/mock/                    In-memory contracts (stand-in backend)
-│   ├── mock_catalogue.dart       Static 8-book catalogue
-│   └── mock_*_repository.dart
+├── data/
+│   ├── mock/                       In-memory backend (never removed)
+│   │   ├── mock_catalogue.dart     Static 8-book catalogue
+│   │   └── mock_*_repository.dart
+│   └── supabase/                  Supabase backend
+│       ├── supabase_*_repository.dart   Book/Shelf/Profile implementations
+│       ├── supabase_auth_context.dart   resolves the session user id
+│       ├── supabase_error_translator.dart
+│       ├── supabase_repository_error.dart
+│       └── mappers/               row <-> domain model conversion
 ├── features/<feature>/presentation/
 │   └── screens/ · widgets/       UI only — never imports data/
 └── (deleted: lib/mock, lib/prototype — migrated, not duplicated)
@@ -163,12 +225,28 @@ Navigation is an `IndexedStack` of four tabs (Home, Shelf, Analytics, Profile)
 plus `MaterialPageRoute` pushes to Book Detail and Settings, and a modal bottom
 sheet for search.
 
-**Dependency direction:** `features → app → domain ← data/mock`, with
-`main.dart` wiring the current in-memory backend. The UI depends only on
-repository contracts; swapping in Supabase/Google Books later means new
-`data/` implementations, not UI rewrites. There is no state-management
-framework, no DI framework, and no persistence yet — data is in-memory and
-async-shaped (`Future`-based contracts) so backends can slot in.
+**Dependency direction:** `features → app → domain ← data/{mock,supabase}`,
+with `main.dart` choosing between the two backends at startup. The UI depends
+only on repository contracts, so adding a backend means new `data/`
+implementations, not UI rewrites. `lib/domain/` stays pure Dart — no Flutter
+and no Supabase imports, which `test/supabase_architecture_test.dart` enforces.
+There is no state-management framework and no DI framework; repository
+selection is explicit constructor injection from the composition root.
+
+Supabase specifics:
+
+- The shelf repository scopes every statement by the session's user id and
+  relies on the Phase 3.2 RLS policies as the actual guarantee. It never
+  accepts a user id from the UI and never uses a privileged key.
+- `user_books.page_count` is a per-row snapshot of `books.page_count`, written
+  from the same value on every insert and update, so the
+  `CHECK (current_page <= page_count)` constraint validates against the book's
+  real length. Progress percentage is always derived in the domain and is never
+  stored.
+- Failures are translated at the repository boundary into one exception type;
+  the existing `ShelfState` catch-all reports them via `lastError` /
+  `initError`. Expected rejections (duplicate add, book not shelved, unchanged
+  value) stay `false`, as the contracts specify.
 
 ---
 
@@ -185,6 +263,17 @@ This is a UI-first build; several interactions are decorative. Known gaps:
 - Several Settings rows have no handler.
 - Search results always show "Added".
 - Mock data contains some internal inconsistencies.
+- The Supabase repositories have never been run against a real project: no
+  project is linked and the Phase 3.2 migrations have not been applied. They
+  are verified offline (mapping, error classification, unauthenticated
+  behaviour), not end-to-end.
+- The `books` catalogue ships empty — there is no seed data, so a real backend
+  shows no books until the catalogue is populated.
+- Catalogue search matches title and author as case-insensitive substrings, but
+  genres only as whole-element containment, because Postgres cannot apply
+  `ILIKE` to `text[]`. Searching `fic` will not find the `Fiction` genre.
+- `profiles.member_since` is never written (the signup trigger does not set
+  it), so Profile renders "Reading since" with no value.
 
 ---
 
