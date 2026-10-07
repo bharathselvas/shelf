@@ -83,11 +83,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         : genres;
 
     final books = shelf.allBooks;
-    final short = books.where((b) => b.totalPages < 250).length;
+    final short = books.where((b) => (b.totalPages ?? 0) < 250 && b.totalPages != null).length;
     final medium = books
-        .where((b) => b.totalPages >= 250 && b.totalPages <= 500)
+        .where((b) => b.totalPages != null && b.totalPages! >= 250 && b.totalPages! <= 500)
         .length;
-    final long = books.where((b) => b.totalPages > 500).length;
+    final long = books.where((b) => (b.totalPages ?? 0) > 500).length;
     final lengths = books.isEmpty
         ? const [5, 11, 2]
         : [short, medium, long];
@@ -282,7 +282,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         label: 'Longest book',
                         value: longest == null
                             ? '847 pages'
-                            : '${longest.totalPages} pages',
+                            : (longest.totalPages == null ? 'Unknown length' : '${longest.totalPages} pages'),
                         secondary: secondary,
                         ink: ink,
                         divider: divider,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/models/book.dart';
@@ -5,7 +7,10 @@ import '../../domain/models/reading_status.dart';
 import '../../domain/models/shelf_book.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/repositories/book_repository.dart';
+import '../../domain/repositories/settings_repository.dart';
 import '../../domain/repositories/shelf_repository.dart';
+import '../../data/transfer/shelf_transfer_service.dart';
+import '../../domain/models/shelf_import.dart';
 
 /// Appearance options exposed by the Settings screen.
 enum AppAppearance {
@@ -43,10 +48,21 @@ class ShelfState extends ChangeNotifier {
     required this.bookRepository,
     required this.profile,
     this.readingGoal = 12,
+    this.settingsRepository,
+    this.transfer,
   });
 
   final ShelfRepository shelfRepository;
   final BookRepository bookRepository;
+
+  /// Durable preferences, when the current backend persists them. May be
+  /// `null` (mock mode): the state then keeps its in-memory defaults.
+  final SettingsRepository? settingsRepository;
+
+  /// The export/import service, when the backend supports transferable
+  /// backups (local mode). `null` in mock or cloud modes, which is why the
+  /// Settings data section can disable itself cleanly.
+  final ShelfTransferService? transfer;
 
   /// Cached mirror of the repository contents for synchronous reads.
   List<ShelfBook> _library = const [];
@@ -92,6 +108,10 @@ class ShelfState extends ChangeNotifier {
   set appearance(AppAppearance value) {
     if (_appearance == value) return;
     _appearance = value;
+    final repo = settingsRepository;
+    if (repo != null) {
+      unawaited(repo.setAppearance(value.name));
+    }
     _notify();
   }
 
@@ -100,6 +120,13 @@ class ShelfState extends ChangeNotifier {
   Future<void> init() async {
     try {
       _library = await shelfRepository.getShelf();
+      if (settingsRepository != null) {
+        final settings = await settingsRepository!.getSettings();
+        readingGoal = settings.readingGoal;
+        if (settings.appearance case 'light' || 'dark' || 'dynamic') {
+          _appearance = AppAppearance.values.byName(settings.appearance);
+        }
+      }
       _initialized = true;
       _initError = null;
     } catch (e) {
@@ -107,6 +134,53 @@ class ShelfState extends ChangeNotifier {
     }
     _notify();
   }
+
+  /// Re-reads the repository cache after a wholesale change (import).
+  Future<void> reloadFromStorage() async {
+    try {
+      _library = await shelfRepository.getShelf();
+      if (settingsRepository != null) {
+        final settings = await settingsRepository!.getSettings();
+        readingGoal = settings.readingGoal;
+        if (settings.appearance case 'light' || 'dark' || 'dynamic') {
+          _appearance = AppAppearance.values.byName(settings.appearance);
+        }
+      }
+    } catch (e) {
+      _lastError = e;
+    }
+    _notify();
+  }
+
+  /// Exports the whole library as the portable, versioned JSON backup.
+  Future<String> exportJson() {
+    final transfer = this.transfer;
+    if (transfer == null) {
+      throw StateError('Data export is not available in this mode.');
+    }
+    return transfer.exportJson();
+  }
+
+  /// Validates a backup without writing anything.
+  Future<ShelfImportData> prepareImport(String json) {
+    final transfer = this.transfer;
+    if (transfer == null) {
+      throw StateError('Data import is not available in this mode.');
+    }
+    return Future.value(transfer.parseImport(json));
+  }
+
+  /// Applies a validated backup atomically, then refreshes the cache.
+  Future<void> applyImport(ShelfImportData data) async {
+    final transfer = this.transfer;
+    if (transfer == null) {
+      throw StateError('Data import is not available in this mode.');
+    }
+    await transfer.applyImport(data);
+    await reloadFromStorage();
+  }
+
+  bool get canTransferData => transfer != null;
 
   Future<void> _reload() async {
     _library = await shelfRepository.getShelf();
@@ -189,7 +263,7 @@ class ShelfState extends ChangeNotifier {
   int get averageFinishedPages {
     final finished = finishedBooks;
     if (finished.isEmpty) return 0;
-    final total = finished.fold(0, (sum, b) => sum + b.totalPages);
+    final total = finished.fold(0, (sum, b) => sum + (b.totalPages ?? 0));
     return total ~/ finished.length;
   }
 
@@ -197,7 +271,7 @@ class ShelfState extends ChangeNotifier {
   Book? get longestBook {
     if (_library.isEmpty) return null;
     return _library
-        .reduce((a, b) => b.totalPages > a.totalPages ? b : a)
+        .reduce((a, b) => (b.totalPages ?? 0) > (a.totalPages ?? 0) ? b : a)
         .book;
   }
 
@@ -276,6 +350,10 @@ class ShelfState extends ChangeNotifier {
   void setReadingGoal(int goal) {
     if (goal < 1 || goal == readingGoal) return;
     readingGoal = goal;
+    final repo = settingsRepository;
+    if (repo != null) {
+      unawaited(repo.setReadingGoal(goal));
+    }
     _notify();
   }
 }

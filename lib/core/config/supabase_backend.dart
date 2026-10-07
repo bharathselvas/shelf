@@ -24,9 +24,25 @@ class SupabaseBackend {
       await Supabase.initialize(
         url: config.url.toString(),
         publishableKey: config.publishableKey,
+        authOptions: authOptions,
       );
       _ready = true;
     }
     return Supabase.instance.client;
   }
+
+  /// The auth options this project initializes Supabase with.
+  ///
+  /// `detectSessionInUri` is what lets Supabase observe the Google OAuth deep
+  /// link and exchange its authorization code for a session, so it is stated
+  /// explicitly rather than left to the SDK default: the failure mode without
+  /// it is silent and confusing, since sign-in appears to do nothing and the
+  /// reader is stranded on the sign-in screen with no error.
+  ///
+  /// `authFlowType.pkce` pairs with a deep-link redirect and is the flow
+  /// Supabase Auth expects for a native app.
+  static const FlutterAuthClientOptions authOptions = FlutterAuthClientOptions(
+    authFlowType: AuthFlowType.pkce,
+    detectSessionInUri: true,
+  );
 }

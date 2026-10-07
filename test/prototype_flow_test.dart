@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
-import 'package:shelf/data/mock/mock_book_repository.dart';
-import 'package:shelf/data/mock/mock_catalogue.dart';
-import 'package:shelf/data/mock/mock_profile_repository.dart';
-import 'package:shelf/data/mock/mock_shelf_repository.dart';
+import 'helpers/mock/mock_book_repository.dart';
+import 'fixtures/static_catalogue.dart';
+import 'helpers/mock/mock_profile_repository.dart';
+import 'helpers/mock/mock_shelf_repository.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
@@ -73,6 +73,10 @@ void main() {
       await tester.pumpWidget(_wrap(state, const SearchSheet()));
       await tester.pumpAndSettle();
 
+      await tester.enterText(find.byType(TextField), 'interior');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
       // Before adding: the action is offered, not "Added".
       expect(find.text('Add to Shelf'), findsWidgets);
       expect(find.text('Added'), findsNothing);
@@ -92,6 +96,10 @@ void main() {
       await tester.pumpWidget(_wrap(state, const SearchSheet()));
       await tester.pumpAndSettle();
 
+      await tester.enterText(find.byType(TextField), 'interior');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Add to Shelf').first);
       await tester.pumpAndSettle();
       expect(state.bookCount, 1);
@@ -106,9 +114,8 @@ void main() {
       await tester.pumpWidget(_wrap(freshState(), const SearchSheet()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Silent Woods'), findsOneWidget);
-
       await tester.enterText(find.byType(TextField), 'silent');
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
       expect(find.text('Silent Woods'), findsOneWidget);
@@ -122,6 +129,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField), 'zzzznotfound');
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
       expect(find.text('No books match that search'), findsOneWidget);

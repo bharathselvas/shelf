@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shelf/data/mock/mock_book_repository.dart';
-import 'package:shelf/data/mock/mock_profile_repository.dart';
-import 'package:shelf/data/mock/mock_shelf_repository.dart';
+import 'helpers/mock/mock_book_repository.dart';
+import 'helpers/mock/mock_profile_repository.dart';
+import 'helpers/mock/mock_shelf_repository.dart';
 import 'package:shelf/data/supabase/supabase_book_repository.dart';
 import 'package:shelf/data/supabase/supabase_profile_repository.dart';
 import 'package:shelf/data/supabase/supabase_shelf_repository.dart';
@@ -58,10 +58,25 @@ void main() {
       expect(_mentioning('lib/app', 'supabase'), isEmpty);
     });
 
+    test('the domain layer has no persistence or cloud dependencies', () {
+      expect(_mentioning('lib/domain', 'sqlite3'), isEmpty);
+      expect(_mentioning('lib/domain', 'package:shelf/data'), isEmpty);
+    });
+
+    test('features never touch the data layer directly', () {
+      expect(_mentioning('lib/features', 'package:shelf/data'), isEmpty);
+      expect(_mentioning('lib/features', 'sqlite3'), isEmpty);
+    });
+
+    test('application state never touches SQL directly', () {
+      expect(_mentioning('lib/app', 'sqlite3'), isEmpty);
+    });
+
     test('Supabase is confined to the data layer, core config and the root', () {
       // The allowlist is the architecture: the data layer implements the
       // contracts, core/config owns initialization, main() wires them together.
       const allowed = {
+        'lib/data/supabase/supabase_auth_repository.dart',
         'lib/data/supabase/supabase_book_repository.dart',
         'lib/data/supabase/supabase_shelf_repository.dart',
         'lib/data/supabase/supabase_profile_repository.dart',
@@ -83,23 +98,10 @@ void main() {
       expect(offenders, isEmpty);
     });
 
-    test('the mock repositories survive and stay Supabase-free', () {
-      expect(_mentioning('lib/data/mock', 'supabase'), isEmpty);
-
-      final mocks = Directory('lib/data/mock')
-          .listSync()
-          .whereType<File>()
-          .map((f) => f.path.split('/').last)
-          .toList();
-      expect(
-        mocks,
-        containsAll([
-          'mock_book_repository.dart',
-          'mock_shelf_repository.dart',
-          'mock_profile_repository.dart',
-          'mock_catalogue.dart',
-        ]),
-      );
+    test('the production build ships no mock catalogue', () {
+      // Mock data was removed from `lib/`; tests use the static fixture
+      // under test/fixtures instead of a runtime fake backend.
+      expect(Directory('lib/data/mock').existsSync(), isFalse);
     });
   });
 }

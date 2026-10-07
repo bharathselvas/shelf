@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:shelf/data/mock/mock_book_repository.dart';
-import 'package:shelf/data/mock/mock_profile_repository.dart';
-import 'package:shelf/data/mock/mock_shelf_repository.dart';
+import 'helpers/mock/mock_book_repository.dart';
+import 'helpers/mock/mock_profile_repository.dart';
+import 'helpers/mock/mock_shelf_repository.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 

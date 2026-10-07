@@ -4,9 +4,12 @@
 /// it is rendered and not where it sits on anyone's shelf. Shelf state
 /// (status, progress) lives in [ShelfBook].
 ///
-/// Only fields the current product actually uses are modelled. Notably there
-/// are no acquisition dates, ratings or session history: those arrive with
-/// later phases.
+/// [id] is the stable external identifier: for Google Books results it is the
+/// Google Books volume ID; for local/mock books it is the local catalogue id.
+///
+/// [totalPages] is nullable: the Google Books API does not always report a
+/// page count, and the domain never invents one. A null count renders as
+/// "Page X" rather than "X of 0".
 class Book {
   final String id;
   final String title;
@@ -14,7 +17,23 @@ class Book {
   final String coverUrl;
   final String? synopsis;
   final List<String> genres;
-  final int totalPages;
+  final int? totalPages;
+
+  // Extended metadata, primarily from Google Books. All optional — never
+  // invented; null/empty means "the provider did not supply this".
+  final String? publisher;
+  final String? publishedDate;
+  final String? language;
+  final String? isbn10;
+  final String? isbn13;
+  final String? previewLink;
+  final String? infoLink;
+  final String? saleability;
+  final double? listPrice;
+  final String? listPriceCurrency;
+  final double? retailPrice;
+  final String? retailPriceCurrency;
+  final String? buyLink;
 
   Book({
     required this.id,
@@ -23,7 +42,20 @@ class Book {
     required this.coverUrl,
     this.synopsis,
     required this.genres,
-    required this.totalPages,
+    this.totalPages,
+    this.publisher,
+    this.publishedDate,
+    this.language,
+    this.isbn10,
+    this.isbn13,
+    this.previewLink,
+    this.infoLink,
+    this.saleability,
+    this.listPrice,
+    this.listPriceCurrency,
+    this.retailPrice,
+    this.retailPriceCurrency,
+    this.buyLink,
   });
 
   /// An independent copy, so mutating one holder never affects another.
@@ -35,5 +67,18 @@ class Book {
     synopsis: synopsis,
     genres: List<String>.of(genres),
     totalPages: totalPages,
+    publisher: publisher,
+    publishedDate: publishedDate,
+    language: language,
+    isbn10: isbn10,
+    isbn13: isbn13,
+    previewLink: previewLink,
+    infoLink: infoLink,
+    saleability: saleability,
+    listPrice: listPrice,
+    listPriceCurrency: listPriceCurrency,
+    retailPrice: retailPrice,
+    retailPriceCurrency: retailPriceCurrency,
+    buyLink: buyLink,
   );
 }

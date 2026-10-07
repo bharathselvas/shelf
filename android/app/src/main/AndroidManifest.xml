@@ -31,6 +31,21 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Google OAuth callback (Phase 3.4).
+                 After authenticating with Google, Supabase redirects here as
+                 app.shelf.reader://login-callback?code=... and the SDK exchanges
+                 that code for a session. Without this filter the redirect has
+                 nowhere to land and sign-in silently fails.
+
+                 The scheme MUST match applicationId in android/app/build.gradle
+                 and SupabaseAuthRepository.oauthRedirectUri. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="app.shelf.reader"
+                      android:host="login-callback"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

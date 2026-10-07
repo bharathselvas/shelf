@@ -1,4 +1,4 @@
-import '../../domain/models/book.dart';
+import 'package:shelf/domain/models/book.dart';
 
 /// Static catalogue behind the [BookRepository] contract.
 ///

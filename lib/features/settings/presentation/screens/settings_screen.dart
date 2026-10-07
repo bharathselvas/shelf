@@ -1,9 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../app/state/auth_state.dart';
 import '../../../../app/state/shelf_state.dart';
+import '../../../../domain/models/shelf_import.dart';
 
 /// Settings for the few preferences that genuinely exist in this prototype.
 ///
@@ -105,6 +113,53 @@ class SettingsScreen extends StatelessWidget {
                     ),
 
                     const SizedBox(height: AppSpacing.xxxl),
+
+                    // ACCOUNT — only meaningful when a real session exists.
+                    // Mock mode has no identity, so a sign-out row there would
+                    // be a control that does nothing.
+                    if (AuthScope.maybeOf(context) case final auth?) ...[
+                      const _SectionHeader(label: 'ACCOUNT'),
+                      _SettingsRow(
+                        label: 'Sign out',
+                        subtitle: auth.busy ? 'Signing out…' : null,
+                        trailing: const Icon(
+                          Icons.logout,
+                          size: 20,
+                          color: AppColors.textTertiary,
+                        ),
+                        // Wrapped because the row takes a VoidCallback while
+                        // signOut is async; the busy flag in the row already
+                        // prevents overlapping attempts.
+                        onTap: auth.busy ? null : () => unawaited(auth.signOut()),
+                      ),
+                    ],
+
+                    // DATA — portable backup of the local library. Only
+                    // meaningful when the backend actually persists data
+                    // (local mode); mock and Supabase builds hide it.
+                    if (shelf.canTransferData) ...[
+                      const SizedBox(height: AppSpacing.xxxl),
+                      const _SectionHeader(label: 'DATA'),
+                      _SettingsRow(
+                        label: 'Export Shelf Data',
+                        subtitle: 'A portable, versioned JSON backup',
+                        trailing: const Icon(
+                          Icons.upload_outlined,
+                          size: 20,
+                          color: AppColors.textTertiary,
+                        ),
+                        onTap: () => _exportData(context, shelf),
+                      ),
+                      _SettingsRow(
+                        label: 'Import Shelf Data',
+                        subtitle: 'Replaces the current library',
+                        trailing: const Icon(
+                          Icons.download_outlined,
+                          size: 20,
+                        ),
+                        onTap: () => _importData(context, shelf),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -113,6 +168,113 @@ class SettingsScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _exportData(BuildContext context, ShelfState shelf) async {
+    try {
+      final json = await shelf.exportJson();
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export Shelf data',
+        fileName: 'shelf-backup.json',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: Uint8List.fromList(utf8.encode(json)),
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            path == null
+                ? 'Export cancelled'
+                : 'Shelf data exported to $path',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Export failed: $e')),
+      );
+    }
+  }
+
+  Future<void> _importData(BuildContext context, ShelfState shelf) async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.single;
+    String json;
+    try {
+      if (picked.bytes != null) {
+        json = utf8.decode(picked.bytes!);
+      } else if (picked.path != null) {
+        json = await File(picked.path!).readAsString();
+      } else {
+        throw StateError('no file data');
+      }
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read the selected file.')),
+      );
+      return;
+    }
+
+    ShelfImportData preview;
+    try {
+      preview = await shelf.prepareImport(json);
+    } on ShelfImportException catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Import Shelf data?'),
+        content: Text(
+          'This replaces the current library with:\n\n'
+          '${preview.bookCount} books, ${preview.shelfEntryCount} shelf entries, '
+          'profile "${preview.profile.name}".\n\n'
+          'Exported: ${preview.exportedAt.toIso8601String()}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    try {
+      await shelf.applyImport(preview);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported ${preview.bookCount} books and '
+            '${preview.shelfEntryCount} shelf entries.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Import failed: $e')),
+      );
+    }
   }
 
   Future<void> _showReadingGoalPicker(
@@ -208,13 +370,17 @@ class _SettingsRow extends StatelessWidget {
   final String label;
   final String? subtitle;
   final Widget? trailing;
-  final VoidCallback onTap;
+
+  /// Nullable so a row can be shown in a temporarily unusable state — a sign-out
+  /// that is already in flight, for instance — rather than swallowing the tap
+  /// silently.
+  final VoidCallback? onTap;
 
   const _SettingsRow({
     required this.label,
     this.subtitle,
     this.trailing,
-    required this.onTap,
+    this.onTap,
   });
 
   @override

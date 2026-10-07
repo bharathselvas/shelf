@@ -1,7 +1,7 @@
 import 'package:shelf/app/state/shelf_state.dart';
-import 'package:shelf/data/mock/mock_book_repository.dart';
-import 'package:shelf/data/mock/mock_profile_repository.dart';
-import 'package:shelf/data/mock/mock_shelf_repository.dart';
+import 'helpers/mock/mock_book_repository.dart';
+import 'helpers/mock/mock_profile_repository.dart';
+import 'helpers/mock/mock_shelf_repository.dart';
 
 /// Test-only composition of application state on the in-memory backend.
 ///

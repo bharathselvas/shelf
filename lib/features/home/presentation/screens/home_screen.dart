@@ -62,9 +62,10 @@ class _ReadingState extends State<_Reading> {
       _draft != null && _draft != widget.book.currentPage;
 
   void _step(int delta) {
-    final max = widget.book.totalPages > 0 ? widget.book.totalPages : 0;
+    final bookTotal = widget.book.totalPages;
+    final max = bookTotal != null && bookTotal > 0 ? bookTotal : null;
     final next = _page + delta;
-    setState(() => _draft = next < 0 ? 0 : (next > max ? max : next));
+    setState(() => _draft = next < 0 ? 0 : (max != null && next > max ? max : next));
   }
 
   void _logProgress() async {
@@ -83,7 +84,7 @@ class _ReadingState extends State<_Reading> {
     setState(() => _draft = null);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Logged page $page of $total'),
+        content: Text(total == null ? 'Logged page $page' : 'Logged page $page of $total'),
         duration: const Duration(seconds: 2),
       ),
     );

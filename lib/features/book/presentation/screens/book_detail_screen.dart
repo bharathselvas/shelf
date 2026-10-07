@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../app/reading_status_label.dart';
 import '../../../../app/state/shelf_state.dart';
+import '../../../../domain/models/book.dart';
 import '../../../../domain/models/reading_status.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../home/presentation/widgets/page_stepper_widget.dart';
@@ -219,7 +221,48 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           ),
                         ),
                       ),
+                    ] else ...[
+                      Text(
+                        'No description available.',
+                        style: AppTextStyles.bodyLarge.copyWith(
+                          color: AppColors.textSecondary,
+                          height: 1.7,
+                        ),
+                      ),
                     ],
+                    const SizedBox(height: AppSpacing.lg),
+
+                    // Extended metadata from the catalogue provider. Each row
+                    // renders only when the provider actually supplied it —
+                    // nothing is invented.
+                    _BookInfoRows(book: book.book),
+
+                    if (book.book.previewLink != null ||
+                        book.book.infoLink != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Wrap(
+                        spacing: AppSpacing.lg,
+                        children: [
+                          if (book.book.previewLink != null)
+                            _ExternalLink(label: 'Preview', url: book.book.previewLink!),
+                          if (book.book.infoLink != null)
+                            _ExternalLink(label: 'More info', url: book.book.infoLink!),
+                        ],
+                      ),
+                    ],
+
+                    if (_saleInfo(book.book) != null) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
+                        _saleInfo(book.book)!,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      if (book.book.buyLink != null)
+                        _ExternalLink(label: 'Buy', url: book.book.buyLink!),
+                    ],
+
                     const SizedBox(height: 40),
                   ],
                 ),
@@ -249,6 +292,80 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         Navigator.pop(context);
     }
   }
+}
+
+/// Builds only the metadata rows the provider actually supplied.
+class _BookInfoRows extends StatelessWidget {
+  final Book book;
+
+  const _BookInfoRows({required this.book});
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[
+      if (book.publisher != null) _row('Publisher', book.publisher!),
+      if (book.publishedDate != null) _row('Published', book.publishedDate!),
+      if (book.language != null) _row('Language', book.language!.toUpperCase()),
+      if (book.isbn13 != null) _row('ISBN-13', book.isbn13!),
+      if (book.isbn10 != null) _row('ISBN-10', book.isbn10!),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: rows,
+    );
+  }
+
+  Widget _row(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+    child: Row(
+      children: [
+        Text(
+          '$label:  ',
+          style: AppTextStyles.bodySmall.copyWith(
+            color: AppColors.textTertiary,
+          ),
+        ),
+        Expanded(
+          child: Text(value, style: AppTextStyles.bodySmall),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ExternalLink extends StatelessWidget {
+  final String label;
+  final String url;
+
+  const _ExternalLink({required this.label, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      child: Text(
+        label,
+        style: AppTextStyles.bodySmall.copyWith(
+          color: AppColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Human-readable sale line, or null when the provider gave no retail info.
+String? _saleInfo(Book book) {
+  if (book.saleability == null) return null;
+  final parts = <String>[book.saleability!.replaceAll('_', ' ').toLowerCase()];
+  if (book.retailPrice != null) {
+    parts.add(
+      '${book.retailPrice} ${book.retailPriceCurrency ?? ''}'.trim(),
+    );
+  } else if (book.listPrice != null) {
+    parts.add('${book.listPrice} ${book.listPriceCurrency ?? ''}'.trim());
+  }
+  return parts.join(' · ');
 }
 
 /// The single next step available for a book in its current state.
@@ -365,7 +482,7 @@ class _StatusRow extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.md),
         Text(
-          '${book.currentPage} of ${book.totalPages} pages',
+          (book.totalPages == null ? 'Page ${book.currentPage}' : '${book.currentPage} of ${book.totalPages} pages'),
           style: AppTextStyles.bodySmall.copyWith(
             color: AppColors.textSecondary,
           ),

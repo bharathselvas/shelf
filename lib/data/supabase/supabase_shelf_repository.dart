@@ -180,7 +180,7 @@ class SupabaseShelfRepository implements ShelfRepository {
           .update({
             'status': ShelfBookMapper.statusToDatabase(next.status),
             'current_page': next.currentPage,
-            'page_count': next.totalPages,
+            'page_count': next.totalPages ?? 0, // Supabase schema predates nullable counts
           })
           .eq('user_id', userId)
           .eq('book_id', next.id)

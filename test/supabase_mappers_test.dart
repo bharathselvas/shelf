@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shelf/data/mock/mock_book_repository.dart';
-import 'package:shelf/data/mock/mock_catalogue.dart';
+import 'helpers/mock/mock_book_repository.dart';
+import 'fixtures/static_catalogue.dart';
 import 'package:shelf/data/supabase/mappers/book_mapper.dart';
 import 'package:shelf/data/supabase/mappers/profile_mapper.dart';
 import 'package:shelf/data/supabase/mappers/shelf_book_mapper.dart';

@@ -1,5 +1,7 @@
 {
   "_comment": "SAFE TEMPLATE — copy to dart-define.json (git-ignored) and fill in real values. Never commit real credentials.",
   "SUPABASE_URL": "https://your-project.supabase.co",
-  "SUPABASE_PUBLISHABLE_KEY": "your-public-publishable-key"
+  "SUPABASE_PUBLISHABLE_KEY": "your-public-publishable-key",
+  "SHELF_BACKEND": "local",
+  "GOOGLE_BOOKS_API_KEY": ""
 }

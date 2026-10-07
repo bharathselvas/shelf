@@ -91,4 +91,10 @@ class AppColors {
   // Input / stepper
   static const Color stepperBorder = Color(0xFFE5E7EB);
   static const Color stepperText = Color(0xFF1A1A2E);
+
+  // Error / destructive. Added with the sign-in screen, which is the first
+  // place the app reports a failure to the reader.
+  static const Color errorRed = Color(0xFFD32F2F);
+  static const Color errorRedBg = Color(0xFFFDECEA);
+  static const Color errorRedDark = Color(0xFFFF8A80);
 }

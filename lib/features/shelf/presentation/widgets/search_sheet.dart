@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_spacing.dart';
@@ -5,8 +7,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/book.dart';
+import '../../../../domain/models/shelf_book.dart';
+import '../../../book/presentation/screens/book_detail_screen.dart';
 
-/// Bottom sheet for searching the mock catalogue and adding books to the shelf.
+/// Bottom sheet for searching Google Books and adding books to the shelf.
 ///
 /// "Add to Shelf" vs "Added" is derived from the shared [ShelfState], so it
 /// always reflects what is actually on the shelf.
@@ -19,35 +23,74 @@ class SearchSheet extends StatefulWidget {
 
 class _SearchSheetState extends State<SearchSheet> {
   final _controller = TextEditingController();
+  Timer? _debounce;
 
   List<Book> _results = const [];
   bool _searched = false;
-  bool _loaded = false;
+  bool _loading = false;
+  String? _error;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_loaded) return;
-    _loaded = true;
-    ShelfScope.read(context).getCatalogue().then((catalogue) {
-      if (!mounted) return;
+  /// Debounced search: Firestore-style keystroke storms are what a 400ms
+  /// debounce prevents; explicit submission skips the wait.
+  void _onChanged(String query) {
+    _debounce?.cancel();
+    if (query.trim().isEmpty) {
       setState(() {
-        _results = catalogue;
+        _results = const [];
+        _searched = false;
+        _error = null;
+        _loading = false;
       });
-    });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 400), () => _run(query));
   }
 
-  void _onSearch(String query) async {
-    final results = await ShelfScope.read(context).searchBooks(query);
-    if (!mounted) return;
+  void _run(String query) async {
     setState(() {
-      _searched = query.trim().isNotEmpty;
-      _results = results;
+      _loading = true;
+      _error = null;
     });
+    try {
+      final results = await ShelfScope.read(context).searchBooks(query);
+      if (!mounted) return;
+      setState(() {
+        _searched = true;
+        _results = results;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _searched = true;
+        _loading = false;
+        // The Google Books provider already wraps failures in a user-safe
+        // message; fall back to a generic sentence for unexpected errors.
+        _error = e.toString().startsWith('GoogleBooksException')
+            ? _messageFor(e)
+            : 'Something went wrong searching. Please try again.';
+      });
+    }
+  }
+
+  String _messageFor(Object e) {
+    final text = e.toString();
+    if (text.contains('timeout')) return 'The search timed out.';
+    if (text.contains('network')) {
+      return 'No internet connection. You can still browse your saved books.';
+    }
+    if (text.contains('apiFailure')) {
+      return 'Google Books is unavailable right now. Try again shortly.';
+    }
+    if (text.contains('malformed')) {
+      return 'Unexpected response from Google Books.';
+    }
+    return 'Something went wrong searching. Please try again.';
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -93,7 +136,8 @@ class _SearchSheetState extends State<SearchSheet> {
               ),
               child: TextField(
                 controller: _controller,
-                onChanged: _onSearch,
+                onChanged: _onChanged,
+                onSubmitted: _run,
                 autofocus: true,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
@@ -108,7 +152,11 @@ class _SearchSheetState extends State<SearchSheet> {
             ),
             // Results
             Expanded(
-              child: _results.isEmpty
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? _SearchError(message: _error!)
+                  : _results.isEmpty
                   ? _NoResults(searched: _searched)
                   : ListView.separated(
                       controller: scrollController,
@@ -128,6 +176,16 @@ class _SearchSheetState extends State<SearchSheet> {
                         return _ResultTile(
                           book: book,
                           isAdded: isAdded,
+                          onOpen: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => BookDetailScreen(
+                                  book: ShelfBook(book: book),
+                                ),
+                              ),
+                            );
+                          },
                           onAdd: () async {
                             final added = await shelf.addBook(book);
                             if (!added || !context.mounted) return;
@@ -153,11 +211,13 @@ class _SearchSheetState extends State<SearchSheet> {
 class _ResultTile extends StatelessWidget {
   final Book book;
   final bool isAdded;
+  final VoidCallback onOpen;
   final VoidCallback onAdd;
 
   const _ResultTile({
     required this.book,
     required this.isAdded,
+    required this.onOpen,
     required this.onAdd,
   });
 
@@ -185,18 +245,21 @@ class _ResultTile extends StatelessWidget {
       ),
       title: Text(book.title, style: AppTextStyles.titleMedium),
       subtitle: Text(book.author, style: AppTextStyles.bodySmall),
-      onTap: isAdded ? null : onAdd,
+      onTap: onOpen,
       trailing: isAdded
           ? _Tag(
               label: 'Added',
               background: AppColors.primaryLight,
               foreground: AppColors.primary,
             )
-          : _Tag(
-              label: 'Add to Shelf',
-              background: theme.colorScheme.surface,
-              foreground: AppColors.primary,
-              bordered: true,
+          : InkWell(
+              onTap: onAdd,
+              child: _Tag(
+                label: 'Add to Shelf',
+                background: theme.colorScheme.surface,
+                foreground: AppColors.primary,
+                bordered: true,
+              ),
             ),
     );
   }
@@ -258,10 +321,34 @@ class _NoResults extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              searched ? 'No books match that search' : 'No books available',
+              searched
+                  ? 'No books match that search'
+                  : 'Search Google Books for real book metadata',
               textAlign: TextAlign.center,
               style: AppTextStyles.bodyMedium,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+class _SearchError extends StatelessWidget {
+  final String message;
+
+  const _SearchError({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxxl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.cloud_off_outlined, size: 48, color: AppColors.textTertiary),
+            const SizedBox(height: AppSpacing.md),
+            Text(message, textAlign: TextAlign.center, style: AppTextStyles.bodyMedium),
           ],
         ),
       ),

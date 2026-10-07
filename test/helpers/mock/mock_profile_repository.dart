@@ -1,5 +1,5 @@
-import '../../domain/models/user_profile.dart';
-import '../../domain/repositories/profile_repository.dart';
+import 'package:shelf/domain/models/user_profile.dart';
+import 'package:shelf/domain/repositories/profile_repository.dart';
 
 /// In-memory [ProfileRepository]: a single static reader identity.
 class MockProfileRepository implements ProfileRepository {

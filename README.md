@@ -3,9 +3,13 @@
 A personal reading tracker. Track what you're reading, log progress, and see
 reading statistics over time.
 
-> **Status:** UI-first reconstruction from a Figma design. All data is currently
-> **mock/static** — there is no backend, no authentication, and no network data
-> source. Book covers load from remote URLs.
+> **Status:** Local-first reading tracker with Google Books discovery. The
+> default backend is a durable on-device SQLite database — no account, no
+> Supabase, no auth. Search uses the real Google Books API; added books are
+> fully persisted locally, so saved shelves work offline. The mock backend
+> remains available for UI development; the Supabase backend is retained but
+> opt-in via `--dart-define=SHELF_BACKEND=supabase` and is never used in the
+> normal path.
 
 ---
 
@@ -210,12 +214,14 @@ lib/
 │   ├── mock/                       In-memory backend (never removed)
 │   │   ├── mock_catalogue.dart     Static 8-book catalogue
 │   │   └── mock_*_repository.dart
-│   └── supabase/                  Supabase backend
-│       ├── supabase_*_repository.dart   Book/Shelf/Profile implementations
-│       ├── supabase_auth_context.dart   resolves the session user id
-│       ├── supabase_error_translator.dart
-│       ├── supabase_repository_error.dart
-│       └── mappers/               row <-> domain model conversion
+│   ├── local/                     SQLite backend (the default, durable)
+│   │   ├── local_database.dart        schema, PRAGMA user_version, open/close
+│   │   └── local_*_repository.dart    Book/Shelf/Profile/Settings impls
+│   ├── google_books/            Real Volumes API discovery metadata
+│   │   └── google_books_book_repository.dart
+│   ├── transfer/                  Versioned JSON export/import
+│   │   └── shelf_transfer_service.dart
+│   └── supabase/                  Supabase backend (opt-in, Phase 3.3)
 ├── features/<feature>/presentation/
 │   └── screens/ · widgets/       UI only — never imports data/
 └── (deleted: lib/mock, lib/prototype — migrated, not duplicated)
@@ -224,6 +230,73 @@ lib/
 Navigation is an `IndexedStack` of four tabs (Home, Shelf, Analytics, Profile)
 plus `MaterialPageRoute` pushes to Book Detail and Settings, and a modal bottom
 sheet for search.
+
+### Google Books
+
+Search is powered by the Google Books Volumes API (`GET
+https://www.googleapis.com/books/v1/volumes`):
+
+* `?q=...&maxResults=20` for search, `GET /volumes/{id}` for a single book.
+* Without a key you share a low daily quota with other traffic from the same network — quota exhaustion surfaces as a clean `Google Books request failed (HTTP 429)` message, not a crash. For regular use, create a key in Google Cloud Console and supply it via
+  `--dart-define=GOOGLE_BOOKS_API_KEY=...` (empty by default — keyless
+  access works for small quotas). Never commit a real key.
+* Each result is normalized into the domain `Book`: title, authors, cover,
+  synopsis, page count (nullable — never fabricated), categories, publisher,
+  published date, language, ISBN-10/13, preview/info links, and retail
+  (saleability/list/retail price/buy link) when present. Missing metadata is
+  left null/empty and the UI renders it gracefully (cover fallback gradient,
+  "No description available.", no price line).
+* New user books are persisted fully in SQLite when added to the shelf, so
+  the Shelf, Home, Book Details, reading progress, export/import all work
+  without any network afterwards.
+
+**What requires network:** searching for new books, and tapping external
+preview/info/buy links. **What works offline:** everything else — shelf
+CRUD, progress, status transitions, profile, settings, analytics, export,
+import, restarts.
+
+### Backend selection
+
+```
+--dart-define=SHELF_BACKEND=local      (default) durable SQLite, no auth
+--dart-define=SHELF_BACKEND=mock       in-memory dev backend, no auth
+--dart-define=SHELF_BACKEND=supabase   cloud backend behind Google sign-in
+```
+
+Supabase is never chosen merely because `SUPABASE_URL`/key values are set;
+it is used only when explicitly selected.
+
+### Local-first data layer
+
+`lib/data/local/` opens `shelf.db` (SQLite via `package:sqlite3` +
+`sqlite3_flutter_libs`) in the documents directory. Tables: `books`,
+`shelf_entries` (status + current page), `profiles` (one row), `settings`
+(key/value). Schema versioning via `PRAGMA user_version`; `shelfSchemaVersion`
+is 2. Repositories enforce the same domain invariants as the mock backend
+(finished snaps to full pages, etc.). On desktop Linux the app resolves the
+system `libsqlite3.so.0` automatically (see `local_database.dart`).
+
+`LocalBookRepository` searches the local `books` table. In local mode the mock
+catalogue remains the source of books you can *add*; it is deliberately kept
+separate from persisted user data (no fake books are seeded into the shelf).
+
+### Export / import
+
+`ShelfTransferService` (`lib/data/transfer/`) writes a versioned backup:
+
+```json
+{ "format": "shelf", "version": 2, "exportedAt": "…",
+  "profile": {…}, "books": […], "shelf": […], "settings": {…} }
+```
+
+Exports contain only user data — never tokens, keys, passwords or secrets.
+Import pipeline: parse → format/version/field validation → reject unknown
+enums, missing fields, dangling book references, duplicates, or page numbers
+out of range → normalize via the `ShelfBook` invariants → confirmation
+boundary (UI dialog with counts) → a single transaction that fully replaces
+existing data. Conflict policy: **replace**, documented, never merge. A failed
+import rolls back and leaves the database unchanged. UI lives in
+Settings → DATA → Export/Import.
 
 **Dependency direction:** `features → app → domain ← data/{mock,supabase}`,
 with `main.dart` choosing between the two backends at startup. The UI depends

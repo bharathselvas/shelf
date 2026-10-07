@@ -1,7 +1,7 @@
-import '../../domain/models/book.dart';
-import '../../domain/models/reading_status.dart';
-import '../../domain/models/shelf_book.dart';
-import '../../domain/repositories/shelf_repository.dart';
+import 'package:shelf/domain/models/book.dart';
+import 'package:shelf/domain/models/reading_status.dart';
+import 'package:shelf/domain/models/shelf_book.dart';
+import 'package:shelf/domain/repositories/shelf_repository.dart';
 
 /// In-memory [ShelfRepository].
 ///
