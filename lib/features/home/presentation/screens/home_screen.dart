@@ -7,6 +7,7 @@ import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
+import '../../../session/presentation/widgets/reading_session_panel.dart';
 import '../widgets/page_stepper_widget.dart';
 import '../widgets/reading_progress_bar.dart';
 
@@ -180,6 +181,11 @@ class _ReadingState extends State<_Reading> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
+
+                // Reading session control — turns the page steps above into
+                // real, recorded history.
+                ReadingSessionPanel(bookId: book.id),
+                const SizedBox(height: AppSpacing.lg),
 
                 // Secondary route to the detail screen
                 SizedBox(

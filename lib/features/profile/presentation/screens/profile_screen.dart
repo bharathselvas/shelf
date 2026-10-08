@@ -7,6 +7,7 @@ import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../../domain/models/user_profile.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
+import '../../../session/presentation/screens/reading_history_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 
 /// Profile shows the reader plus statistics derived from the real library.
@@ -143,11 +144,17 @@ class _StatItem extends StatelessWidget {
     return Expanded(
       child: Column(
         children: [
-          Text(value, style: AppTextStyles.headlineLarge),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, style: AppTextStyles.headlineLarge),
+          ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            label,
-            style: AppTextStyles.sectionHeader.copyWith(fontSize: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: AppTextStyles.sectionHeader.copyWith(fontSize: 10),
+            ),
           ),
         ],
       ),
@@ -372,6 +379,7 @@ class _ReadingGoalSection extends StatelessWidget {
 class _PreferencesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final shelf = ShelfScope.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.screenPadding,
@@ -392,6 +400,18 @@ class _PreferencesSection extends StatelessWidget {
             icon: Icons.flag_outlined,
             onTap: () => _openSettings(context),
           ),
+          // Reading history lives behind a row rather than a fifth tab, so the
+          // existing navigation is untouched. Hidden entirely on a backend with
+          // no session storage, since it would always be empty.
+          if (shelf.sessionsSupported)
+            _PrefRow(
+              label: 'Reading history',
+              icon: Icons.history_rounded,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ReadingHistoryScreen()),
+              ),
+            ),
         ],
       ),
     );

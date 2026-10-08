@@ -203,20 +203,23 @@ lib/
 ├── main.dart                     Composition root + tab shell + bottom nav
 ├── app/
 │   ├── reading_status_label.dart   Status -> display string (presentation)
-│   └── state/shelf_state.dart      ChangeNotifier app state (repos in, UI out)
+│   └── state/
+│       ├── shelf_state.dart           ChangeNotifier app state (repos in, UI out)
+│       └── active_reading_session.dart  The one open session, if any
 ├── core/
 │   ├── theme/                    colors, text styles, font family, ThemeData
 │   └── constants/app_spacing.dart
 ├── domain/                       Pure Dart — no Flutter imports
-│   ├── models/                   Book, ShelfBook, ReadingStatus, UserProfile
-│   └── repositories/             Book/Shelf/Profile contracts
+│   ├── models/                   Book, ShelfBook, ReadingStatus, UserProfile,
+│   │                             ReadingSession
+│   └── repositories/             Book/Shelf/Profile/ReadingSession contracts
 ├── data/
 │   ├── mock/                       In-memory backend (never removed)
 │   │   ├── mock_catalogue.dart     Static 8-book catalogue
 │   │   └── mock_*_repository.dart
 │   ├── local/                     SQLite backend (the default, durable)
 │   │   ├── local_database.dart        schema, PRAGMA user_version, open/close
-│   │   └── local_*_repository.dart    Book/Shelf/Profile/Settings impls
+│   │   └── local_*_repository.dart    Book/Shelf/Profile/Settings/ReadingSession
 │   ├── google_books/            Real Volumes API discovery metadata
 │   │   └── google_books_book_repository.dart
 │   ├── transfer/                  Versioned JSON export/import
@@ -228,8 +231,47 @@ lib/
 ```
 
 Navigation is an `IndexedStack` of four tabs (Home, Shelf, Analytics, Profile)
-plus `MaterialPageRoute` pushes to Book Detail and Settings, and a modal bottom
-sheet for search.
+plus `MaterialPageRoute` pushes to Book Detail, Reading History and Settings,
+and a modal bottom sheet for search.
+
+### Reading sessions and reading history
+
+A reading session is a real period of reading one book, recorded as
+`book_id`, `started_at`, `ended_at`, `start_page`, `end_page`.
+`pages_read` and `duration` are **derived** in the domain
+(`lib/domain/models/reading_session.dart`) and never stored, so a recorded
+session cannot drift away from its own page range.
+
+* **Start / end.** "Start Reading Session" appears on Home and Book Detail for
+  a book that is on the shelf and not finished. Starting records
+  `start_page = current_page` and does **not** reset progress; a
+  WANT_TO_READ book goes through the existing `startReading` transition. There
+  is no new reading status. "End Session" persists the session exactly once.
+* **One at a time.** V1 allows a single open session. A second start is refused
+  and names the book still being read; the open session is never silently
+  overwritten or terminated. The open marker is in-memory only, so a
+  force-kill cannot leave a phantom session behind.
+* **Progress is not history.** Changing `current_page` — via the page stepper
+  or "Log Progress" — updates progress and nothing else. It never fabricates a
+  session.
+* **Finishing closes the session.** `finish()` closes any session open for
+  that book in the same action, recording the page the reader had reached, so
+  history gets exactly one row and no duplicates.
+* **History is derived, never duplicated.** Reading History (Profile →
+  Preferences → Reading history) and the Book Detail history section read
+  persisted sessions straight from SQLite; no session-derived totals are
+  written into other tables.
+* **Historical.** Once recorded, a session is not recomputed from the book's
+  current page — a session of 100 → 125 still reads 100 → 125 / 25 pages after
+  the reader has moved on to page 200.
+* **Deleting a book** cascades its sessions (`book_id REFERENCES books(id) ON
+  DELETE CASCADE`), so history can never outlive the book it describes.
+* Timestamps are persisted as fixed-width ISO-8601 **UTC** and converted to the
+  reader's local zone for display. There is no background timer,
+  notification, or foreground service: a session is a start and an end instant.
+
+Reading speed, streaks, goals, charts and heatmaps are deliberately **not**
+implemented — those are later phases.
 
 ### Google Books
 
@@ -252,8 +294,8 @@ https://www.googleapis.com/books/v1/volumes`):
 
 **What requires network:** searching for new books, and tapping external
 preview/info/buy links. **What works offline:** everything else — shelf
-CRUD, progress, status transitions, profile, settings, analytics, export,
-import, restarts.
+CRUD, progress, status transitions, reading sessions, reading history, profile,
+settings, analytics, export, import, restarts.
 
 ### Backend selection
 
@@ -271,10 +313,16 @@ it is used only when explicitly selected.
 `lib/data/local/` opens `shelf.db` (SQLite via `package:sqlite3` +
 `sqlite3_flutter_libs`) in the documents directory. Tables: `books`,
 `shelf_entries` (status + current page), `profiles` (one row), `settings`
-(key/value). Schema versioning via `PRAGMA user_version`; `shelfSchemaVersion`
-is 2. Repositories enforce the same domain invariants as the mock backend
-(finished snaps to full pages, etc.). On desktop Linux the app resolves the
-system `libsqlite3.so.0` automatically (see `local_database.dart`).
+(key/value), and `reading_sessions` (completed sessions, indexed on `book_id`
+and `started_at`). Schema versioning via `PRAGMA user_version`;
+`shelfSchemaVersion` is 3 — v3 added `reading_sessions` as a purely additive
+migration, so no existing table was rebuilt and no user data was reset.
+`PRAGMA foreign_keys = ON` is issued on every open (it is per connection, not
+stored in the file), which is what makes the `ON DELETE CASCADE` from
+`reading_sessions` and `shelf_entries` actually fire. Repositories enforce the
+same domain invariants as the mock backend (finished snaps to full pages,
+etc.). On desktop Linux the app resolves the system `libsqlite3.so.0`
+automatically (see `local_database.dart`).
 
 `LocalBookRepository` searches the local `books` table. In local mode the mock
 catalogue remains the source of books you can *add*; it is deliberately kept

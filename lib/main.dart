@@ -21,6 +21,7 @@ import 'core/config/supabase_backend.dart';
 import 'core/config/supabase_config.dart';
 import 'data/local/local_database.dart';
 import 'data/local/local_profile_repository.dart';
+import 'data/local/local_reading_session_repository.dart';
 import 'data/local/local_settings_repository.dart';
 import 'data/local/local_shelf_repository.dart';
 import 'data/transfer/shelf_transfer_service.dart';
@@ -113,6 +114,9 @@ Future<ShelfState> _buildLocalState() async {
     profile: await profileRepository.getProfile(),
     settingsRepository: LocalSettingsRepository(db),
     transfer: ShelfTransferService(db),
+    // Reading sessions live in the same SQLite file as everything else, so
+    // history is durable and works with the radio off.
+    sessionRepository: LocalReadingSessionRepository(db),
   );
 }
 

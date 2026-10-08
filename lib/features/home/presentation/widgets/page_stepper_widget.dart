@@ -28,11 +28,17 @@ class PageStepperWidget extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            label,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w400,
+          Flexible(
+            flex: 2,
+            fit: FlexFit.loose,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
           const Spacer(),
@@ -40,6 +46,7 @@ class PageStepperWidget extends StatelessWidget {
           const SizedBox(width: 16),
           Text(
             '$currentPage',
+            maxLines: 1,
             style: AppTextStyles.headlineSmall.copyWith(
               fontWeight: FontWeight.w600,
             ),

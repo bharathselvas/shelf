@@ -8,8 +8,11 @@ import '../../../../app/reading_status_label.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/book.dart';
 import '../../../../domain/models/reading_status.dart';
+import '../../../../domain/models/reading_session.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../home/presentation/widgets/page_stepper_widget.dart';
+import '../../../session/presentation/widgets/reading_session_panel.dart';
+import '../../../session/presentation/widgets/session_history_list.dart';
 import '../widgets/book_cover_widget.dart';
 
 /// Detail view for a book.
@@ -165,6 +168,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                     _PrimaryAction(book: book, onShelf: onShelf != null),
                     const SizedBox(height: AppSpacing.xl),
 
+                    // Reading session control — separate from the shelf status
+                    // above: this is what turns progress into real history.
+                    if (onShelf != null) ...[
+                      ReadingSessionPanel(bookId: book.id),
+                      const SizedBox(height: AppSpacing.xl),
+                    ],
+
                     // Page control, only while actually reading
                     if (book.isReading) ...[
                       PageStepperWidget(
@@ -177,6 +187,12 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           shelf.updatePage(book.id, book.currentPage + 1);
                         },
                       ),
+                      const SizedBox(height: AppSpacing.xl),
+                    ],
+
+                    // Reading history recorded for this specific book.
+                    if (onShelf != null) ...[
+                      _BookReadingHistory(bookId: book.id),
                       const SizedBox(height: AppSpacing.xl),
                     ],
 
@@ -291,6 +307,79 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         );
         Navigator.pop(context);
     }
+  }
+}
+
+/// Reading history for one book, read from persisted sessions.
+///
+/// A small FutureBuilder section rather than a nested route: the screen already
+/// scrolls, and this keeps the book's own history next to the controls that
+/// produce it.
+class _BookReadingHistory extends StatefulWidget {
+  final String bookId;
+
+  const _BookReadingHistory({required this.bookId});
+
+  @override
+  State<_BookReadingHistory> createState() => _BookReadingHistoryState();
+}
+
+class _BookReadingHistoryState extends State<_BookReadingHistory> {
+  /// History for this book, read from the repository rather than cached, so it
+  /// is always the persisted record.
+  Future<List<ReadingSession>> _history = Future.value(const []);
+
+  /// What the last load was for. Both are `null` until the first load, so
+  /// [didChangeDependencies] always performs one.
+  Object? _loadedFor;
+  String? _loadedBookId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Fires on every state notification, so re-read exactly when the open
+    // session changed — starting or ending one is the only way a new row can
+    // appear here. Assigning the future here is safe: it runs before build.
+    final current = ShelfScope.of(context).activeSession;
+    if (current == _loadedFor && widget.bookId == _loadedBookId) return;
+    _loadedFor = current;
+    _loadedBookId = widget.bookId;
+    _history = ShelfScope.read(context).bookHistory(widget.bookId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shelf = ShelfScope.of(context);
+    if (!shelf.sessionsSupported) return const SizedBox.shrink();
+
+    return FutureBuilder<List<ReadingSession>>(
+      future: _history,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        final sessions = snapshot.data ?? const <ReadingSession>[];
+        if (sessions.isEmpty) return const SizedBox.shrink();
+
+        final totalPages = sessions.fold(0, (sum, s) => sum + s.pagesRead);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('READING HISTORY', style: AppTextStyles.sectionHeader),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'} · '
+              '$totalPages pages recorded',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textTertiary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SessionHistoryList(sessions: sessions),
+          ],
+        );
+      },
+    );
   }
 }
 

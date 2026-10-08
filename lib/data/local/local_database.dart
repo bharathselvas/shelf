@@ -28,8 +28,9 @@ void _ensureSqlite() {
 
 /// Schema version 2 adds the Google Books metadata columns to `books` and
 /// makes `total_pages` nullable (the API does not always report a page
-/// count, and the domain never invents one).
-const int shelfSchemaVersion = 2;
+/// count, and the domain never invents one). Version 3 adds the
+/// `reading_sessions` table for persisted reading sessions (Phase 4A).
+const int shelfSchemaVersion = 3;
 
 const _booksTableV2 = '''
   CREATE TABLE books (
@@ -56,6 +57,13 @@ const _booksTableV2 = '''
   )''';
 
 void migrateShelfDatabase(Database db) {
+  // SQLite keeps foreign keys OFF by default and the pragma is per
+  // connection, not stored in the file — so it has to be re-issued on every
+  // open, including when the schema is already current. Without it the
+  // `ON DELETE CASCADE` on `shelf_entries` and `reading_sessions` is inert
+  // and deleting a book can leave orphaned rows behind.
+  db.execute('PRAGMA foreign_keys = ON');
+
   final version = _userVersion(db);
   if (version >= shelfSchemaVersion) return;
 
@@ -63,6 +71,11 @@ void migrateShelfDatabase(Database db) {
     _createFresh(db);
   } else if (version == 1) {
     _migrateV1ToV2(db);
+  }
+  if (_userVersion(db) < 3) {
+    // V3 is additive-only: the sessions table can be created on top of
+    // any older schema without touching existing rows.
+    _migrateV2ToV3(db);
   }
   db.execute('PRAGMA user_version = $shelfSchemaVersion');
 }
@@ -72,9 +85,34 @@ int _userVersion(Database db) {
   return (rows.first.values.first as int);
 }
 
+/// Completed reading sessions.
+///
+/// `started_at`/`ended_at` are ISO-8601 UTC strings, which sort
+/// lexicographically in chronological order — so the history queries can
+/// `ORDER BY started_at` directly and still use the index. Pages are plain
+/// integers; `pages_read` and `duration` are derived in the domain and are
+/// deliberately NOT stored, so a completed session can never drift away from
+/// its own recorded page range.
+const _readingSessionsTable = '''
+    CREATE TABLE IF NOT EXISTS reading_sessions (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL,
+      start_page INTEGER NOT NULL,
+      end_page INTEGER NOT NULL
+    )''';
+
+/// Indexes matching the two shapes the history queries actually take:
+/// per-book (`WHERE book_id = ?`) and global recent / date range
+/// (`ORDER BY started_at`).
+const _readingSessionsIndexes = [
+  'CREATE INDEX IF NOT EXISTS idx_reading_sessions_book_id ON reading_sessions(book_id)',
+  'CREATE INDEX IF NOT EXISTS idx_reading_sessions_started_at ON reading_sessions(started_at)',
+];
+
 /// Creates the full current schema for a brand-new database.
 void _createFresh(Database db) {
-  db.execute('PRAGMA foreign_keys = ON');
   db.execute(_booksTableV2);
   db.execute('''
     CREATE TABLE IF NOT EXISTS shelf_entries (
@@ -94,7 +132,22 @@ void _createFresh(Database db) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     )''');
-  db.execute('PRAGMA user_version = $shelfSchemaVersion');
+  db.execute(_readingSessionsTable);
+  for (final index in _readingSessionsIndexes) {
+    db.execute(index);
+  }
+}
+
+/// V2 -> V3: add the `reading_sessions` table, preserving all existing rows.
+///
+/// Purely additive: no existing table is rebuilt or mutated, so user data is
+/// fully retained. Shares its DDL with [_createFresh] so a fresh install and a
+/// migrated one cannot drift apart.
+void _migrateV2ToV3(Database db) {
+  db.execute(_readingSessionsTable);
+  for (final index in _readingSessionsIndexes) {
+    db.execute(index);
+  }
 }
 
 /// Rebuilds `books` with the V2 column set, preserving existing rows.
