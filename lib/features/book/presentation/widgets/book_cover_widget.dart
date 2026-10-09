@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/core/theme/app_text_styles.dart';
+import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/core/theme/shelf_colors.dart';
 
 /// Reusable book cover widget with proper aspect ratio.
@@ -122,15 +123,59 @@ class _FallbackCover extends StatelessWidget {
 }
 
 /// Grid card used in the Shelf/Library screen.
+///
+/// Shows what the Figma grid showed (cover, title, author) plus the status and
+/// progress that make a library scannable without opening a book. The action
+/// menu carries the real shelf operations; each one is only offered when it
+/// is legal for the book's current status, so no menu item can ever fail.
 class BookGridCard extends StatelessWidget {
   final ShelfBook book;
   final VoidCallback onTap;
+
+  /// Runs one of the quick actions: `startReading`, `finish`, `wantToRead`,
+  /// `remove`, or `details`.
+  final void Function(String action, ShelfBook book)? onAction;
 
   const BookGridCard({
     super.key,
     required this.book,
     required this.onTap,
+    this.onAction,
   });
+
+  /// The actions legal for a book in its current status, in menu order.
+  static List<({String action, String label, IconData icon})> actionsFor(
+    ShelfBook book,
+  ) => [
+    if (book.isWantToRead)
+      const (
+        action: 'startReading',
+        label: 'Start Reading',
+        icon: Icons.play_arrow_rounded,
+      ),
+    if (book.isReading)
+      const (
+        action: 'finish',
+        label: 'Mark Finished',
+        icon: Icons.check_rounded,
+      ),
+    if (!book.isWantToRead)
+      const (
+        action: 'wantToRead',
+        label: 'Move to Want to Read',
+        icon: Icons.bookmark_border_rounded,
+      ),
+    const (
+      action: 'details',
+      label: 'View Details',
+      icon: Icons.info_outline_rounded,
+    ),
+    const (
+      action: 'remove',
+      label: 'Remove from Shelf',
+      icon: Icons.delete_outline_rounded,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +187,28 @@ class BookGridCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: BookCoverWidget(book: book.book, borderRadius: 8),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                BookCoverWidget(book: book.book, borderRadius: 8),
+                // Status badge over the cover: visible at grid scale without
+                // spending a row on it.
+                Positioned(
+                  top: 4,
+                  left: 4,
+                  child: _StatusDot(book: book),
+                ),
+                if (onAction != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: _ActionMenu(
+                      book: book,
+                      onAction: (action) => onAction!(action, book),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -164,8 +230,123 @@ class BookGridCard extends StatelessWidget {
               fontSize: 11,
             ),
           ),
+          const SizedBox(height: 4),
+          // Progress line. Books with no known page count show the page they
+          // reached instead of a misleading 0%.
+          if (!book.isWantToRead || book.currentPage > 0) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(100),
+              child: LinearProgressIndicator(
+                value: book.totalPages == null ? null : book.progressPercent,
+                minHeight: 3,
+                backgroundColor: c.track,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  book.isFinished ? c.success : c.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              book.totalPages == null
+                  ? 'Page ${book.currentPage}'
+                  : '${book.progressPercentInt}%',
+              style: AppTextStyles.caption.copyWith(
+                color: c.inkTertiary,
+                fontSize: 10,
+              ),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// The status indicator on a grid card: a dot, plus a semantic label.
+///
+/// A dot alone would be colour-only information, so the shape differs per
+/// status and the semantics name it.
+class _StatusDot extends StatelessWidget {
+  final ShelfBook book;
+
+  const _StatusDot({required this.book});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final (color, icon, label) = switch (book.status) {
+      ReadingStatus.reading => (
+        c.readingTag,
+        Icons.menu_book_rounded,
+        'Reading',
+      ),
+      ReadingStatus.finished => (
+        c.finishedTag,
+        Icons.check_rounded,
+        'Finished',
+      ),
+      ReadingStatus.wantToRead => (
+        c.wantTag,
+        Icons.bookmark_rounded,
+        'Want to read',
+      ),
+    };
+
+    return Semantics(
+      label: '$label, ${book.progressLabel}',
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: c.card.withValues(alpha: 0.9),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 11, color: color),
+      ),
+    );
+  }
+}
+
+/// The per-book quick-action menu.
+///
+/// The menu is built from [BookGridCard.actionsFor], so an action is only ever
+/// offered when it is legal for the book's current status.
+class _ActionMenu extends StatelessWidget {
+  final ShelfBook book;
+  final ValueChanged<String> onAction;
+
+  const _ActionMenu({required this.book, required this.onAction});
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Actions for ${book.title}',
+      padding: EdgeInsets.zero,
+      iconSize: 18,
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      icon: Icon(
+        Icons.more_vert,
+        color: context.c.ink,
+        // The button sits over an arbitrary cover image, so it carries its own
+        // scrim rather than relying on the cover being dark.
+        shadows: const [Shadow(blurRadius: 3, color: Color(0x99000000))],
+      ),
+      onSelected: onAction,
+      itemBuilder: (_) => [
+        for (final action in BookGridCard.actionsFor(book))
+          PopupMenuItem(
+            value: action.action,
+            child: Row(
+              children: [
+                Icon(action.icon, size: 18, color: context.c.inkSecondary),
+                const SizedBox(width: 12),
+                Text(
+                  action.label,
+                  style: AppTextStyles.bodyLarge.copyWith(color: context.c.ink),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

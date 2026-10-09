@@ -228,7 +228,10 @@ void main() {
       expect(find.text('READING HISTORY'), findsOneWidget);
       expect(find.text('Pages 182 → 207'), findsOneWidget);
       expect(find.text('25 pages · 41 min'), findsOneWidget);
-      expect(find.text('1 session · 25 pages recorded'), findsOneWidget);
+      // The per-book statistics block, with the real totals.
+      expect(find.text('BOOK STATISTICS'), findsOneWidget);
+      expect(find.text('PAGES READ'), findsOneWidget);
+      expect(find.text('41 min'), findsWidgets);
     });
 
     testWidgets('hides the history section when the book has none',
