@@ -35,12 +35,23 @@ void main() {
         exportedAt: DateTime.utc(2026, 10, 6, 12),
       );
       expect(json, contains('"format": "shelf"'));
-      expect(json, contains('"version": 2'));
+      expect(json, contains('"version": 3'));
       expect(json, contains('"exportedAt": "2026-10-06T12:00:00'));
       expect(json, contains('"books"'));
       expect(json, contains('"shelf"'));
       expect(json, contains('"profile"'));
       expect(json, contains('"settings"'));
+      // Every section this build persists is present in the backup.
+      for (final section in [
+        '"sessions"',
+        '"goals"',
+        '"notes"',
+        '"bookmarks"',
+        '"quotes"',
+        '"reviews"',
+      ]) {
+        expect(json, contains(section), reason: section);
+      }
     });
 
     test('never contains credential material', () async {
@@ -96,7 +107,7 @@ void main() {
       'wrong format':
           '{"format":"other","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
       'unsupported version':
-          '{"format":"shelf","version":3,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
+          '{"format":"shelf","version":99,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
       'missing exportedAt':
           '{"format":"shelf","version":1,"profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[]}',
       'missing profile fields':

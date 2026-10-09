@@ -1,4 +1,7 @@
 import 'book.dart';
+import 'book_extras.dart';
+import 'reading_goal.dart';
+import 'reading_session.dart';
 import 'shelf_book.dart';
 import 'user_profile.dart';
 
@@ -7,7 +10,7 @@ import 'user_profile.dart';
 
 /// One validated, normalized import payload — the preview boundary.
 ///
-/// Built only by [ShelfTransferService.parseImport]; the UI shows the counts
+/// Built only by `ShelfTransferService.parseImport`; the UI shows the counts
 /// from it before any write happens (the confirmation boundary).
 class ShelfImportData {
   const ShelfImportData({
@@ -17,6 +20,12 @@ class ShelfImportData {
     required this.readingGoal,
     required this.appearance,
     required this.exportedAt,
+    this.sessions = const [],
+    this.goals = const [],
+    this.notes = const [],
+    this.bookmarks = const [],
+    this.quotes = const [],
+    this.reviews = const [],
   });
 
   final UserProfile profile;
@@ -26,8 +35,33 @@ class ShelfImportData {
   final String appearance;
   final DateTime exportedAt;
 
+  /// Completed reading sessions.
+  final List<ReadingSession> sessions;
+
+  /// Reading goals.
+  final List<ReadingGoal> goals;
+
+  final List<Note> notes;
+  final List<Bookmark> bookmarks;
+  final List<Quote> quotes;
+  final List<Review> reviews;
+
   int get bookCount => books.length;
   int get shelfEntryCount => shelf.length;
+  int get sessionCount => sessions.length;
+  int get goalCount => goals.length;
+  int get noteCount => notes.length;
+  int get bookmarkCount => bookmarks.length;
+  int get quoteCount => quotes.length;
+  int get reviewCount => reviews.length;
+
+  /// A one-line summary for the confirmation dialog, naming exactly what the
+  /// reader is about to replace.
+  String get summary =>
+      '$bookCount books, $shelfEntryCount shelf entries, '
+      '$sessionCount sessions, $goalCount goals, $noteCount notes, '
+      '$bookmarkCount bookmarks, $quoteCount quotes, '
+      '$reviewCount reviews';
 }
 
 /// A rejected import. [code] is stable for programmatic use; [message] is
@@ -42,4 +76,3 @@ class ShelfImportException implements Exception {
   @override
   String toString() => 'ShelfImportException($code): $message';
 }
-

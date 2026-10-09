@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
 import 'helpers/mock/mock_book_repository.dart';
+import 'helpers/mock/mock_library_repositories.dart';
+import 'helpers/mock/mock_reading_session_repository.dart';
 import 'fixtures/static_catalogue.dart';
 import 'helpers/mock/mock_profile_repository.dart';
 import 'helpers/mock/mock_shelf_repository.dart';
@@ -16,16 +18,24 @@ import 'package:shelf/features/settings/presentation/screens/settings_screen.dar
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
 import 'package:shelf/features/shelf/presentation/widgets/search_sheet.dart';
 
-/// Application state on the in-memory backend.
-ShelfState freshState({int readingGoal = 12}) => ShelfState(
+/// Application state on the in-memory backend, wired with every repository the
+/// local backend has so screens behave as they do on a device.
+ShelfState freshState({int readingGoal = 12, DateTime? now}) => ShelfState(
   shelfRepository: MockShelfRepository(),
   bookRepository: MockBookRepository(),
   profile: MockProfileRepository.profile,
   readingGoal: readingGoal,
+  sessionRepository: MockReadingSessionRepository(),
+  goalRepository: MockReadingGoalRepository(),
+  noteRepository: MockBookNoteRepository(),
+  bookmarkRepository: MockBookmarkRepository(),
+  quoteRepository: MockBookQuoteRepository(),
+  reviewRepository: MockBookReviewRepository(),
+  nowFn: now == null ? null : () => now,
 );
 
 Future<ShelfState> shelving(List<Book> books) async {
-  final state = freshState();
+  final state = freshState(now: DateTime(2026, 10, 8, 21));
   for (final book in books) {
     await state.addBook(book);
   }
@@ -61,7 +71,9 @@ Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
-  await tester.pump();
+  // Settle fully: the callers navigate, and a single pump would leave the push
+  // animation half-done.
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -334,78 +346,132 @@ void main() {
       await tester.pumpWidget(_wrap(freshState(), const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Nothing in progress right now.'), findsOneWidget);
-      expect(find.text('FINISHED'), findsOneWidget);
-      expect(find.text('READING'), findsOneWidget);
+      expect(find.text('BOOKS FINISHED'), findsOneWidget);
       expect(find.text('PAGES READ'), findsOneWidget);
-      expect(find.text('0'), findsNWidgets(3));
+      expect(find.text('SESSIONS'), findsOneWidget);
+      expect(find.text('No reading sessions recorded yet.'), findsOneWidget);
+      // The real streak, which is zero rather than a flattering placeholder.
+      expect(find.text('CURRENT STREAK'), findsOneWidget);
+      expect(find.text('LONGEST STREAK'), findsOneWidget);
+      // No fake insight is offered from an empty history.
+      expect(find.text('INSIGHTS'), findsOneWidget);
+      expect(find.textContaining('enough reading behind them'), findsOneWidget);
     });
 
-    testWidgets('counts come from the library, not constants', (tester) async {
+    testWidgets('counts come from recorded sessions, not constants',
+        (tester) async {
       final state = await shelving(
           [MockCatalogue.silentWoods, MockCatalogue.theLoom]);
       await state.startReading('book-003');
-      await state.updatePage('book-003', 100);
-      await state.startReading('book-004');
-      await state.finish('book-004');
+      await state.addSession(
+        bookId: 'book-003',
+        startTime: DateTime(2026, 10, 1, 20),
+        endTime: DateTime(2026, 10, 1, 21, 30),
+        startPage: 0,
+        endPage: 40,
+      );
 
       await tester.pumpWidget(_wrap(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      // 1 finished, 1 reading, 100 + 412 pages read.
-      expect(find.text('FINISHED'), findsOneWidget);
-      expect(find.text('READING'), findsOneWidget);
+      // Pages come from the session, not from the shelf's progress.
+      expect(find.text('BOOKS FINISHED'), findsOneWidget);
       expect(find.text('PAGES READ'), findsOneWidget);
-      expect(find.text('512'), findsOneWidget);
-      expect(find.text('Silent Woods'), findsWidgets);
+      // 40 pages read, and 40 again as the average per session.
+      expect(find.text('40'), findsNWidgets(2));
+      expect(find.text('1h 30m'), findsOneWidget);
+      expect(find.text('SESSIONS'), findsOneWidget);
     });
 
-    testWidgets('reading goal ring uses the live goal', (tester) async {
-      final state = freshState(readingGoal: 4);
+    testWidgets('a streak is derived from real reading days', (tester) async {
+      final state = await shelving([MockCatalogue.silentWoods]);
+      await state.startReading('book-003');
+      for (final day in [6, 7, 8]) {
+        await state.addSession(
+          bookId: 'book-003',
+          startTime: DateTime(2026, 10, day, 20),
+          endTime: DateTime(2026, 10, day, 21),
+          startPage: 0,
+          endPage: 10,
+        );
+      }
+
       await tester.pumpWidget(_wrap(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('0 of 4 books'), findsOneWidget);
+      expect(find.text('CURRENT STREAK'), findsOneWidget);
+      // The clock in this file's fixtures is 8 Oct, so three consecutive days
+      // ending today is a three-day streak. Current and longest are both 3.
+      expect(find.text('3'), findsWidgets);
+      expect(find.text('days'), findsWidgets);
+    });
+
+    testWidgets('routes to reading history and goals', (tester) async {
+      await tester.pumpWidget(
+        _wrap(freshState(now: DateTime(2026, 10, 8, 21)), const ProfileScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      await scrollAndTap(tester, find.text('Reading goals'));
+      expect(find.text('Reading Goals'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await scrollAndTap(tester, find.text('Reading history'));
+      expect(find.text('Reading History'), findsOneWidget);
     });
   });
 
   group('Settings', () {
-    testWidgets('changing the reading goal updates shared state', (
-      tester,
-    ) async {
-      final state = freshState(readingGoal: 12);
-      await tester.pumpWidget(_wrap(state, const SettingsScreen()));
+    testWidgets('every row does something real', (tester) async {
+      await tester.pumpWidget(_wrap(freshState(), const SettingsScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('12 books'), findsOneWidget);
-
-      await tester.tap(find.text('12 books'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byIcon(Icons.add).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      expect(state.readingGoal, 13);
-      expect(find.text('13 books'), findsOneWidget);
+      // Appearance
+      for (final option in ['Light', 'Dark', 'System']) {
+        expect(find.text(option), findsOneWidget, reason: option);
+      }
+      // Reading goals route to the real editor.
+      expect(find.text('Reading goals'), findsOneWidget);
+      // About is present and states where data lives.
+      expect(find.text('ABOUT'), findsOneWidget);
+      expect(find.textContaining('On this device'), findsOneWidget);
     });
 
-    testWidgets('cancelling the goal sheet changes nothing', (tester) async {
-      final state = freshState(readingGoal: 12);
+    testWidgets('the goals screen can set a real goal', (tester) async {
+      final state = freshState();
       await tester.pumpWidget(_wrap(state, const SettingsScreen()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('12 books'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.add).first);
+      await scrollAndTap(tester, find.text('Reading goals'));
+      expect(find.text('No goals set yet'), findsOneWidget);
+
+      await tester.tap(find.text('Set a goal'));
       await tester.pumpAndSettle();
 
-      // Dismiss without saving.
-      await tester.tapAt(const Offset(10, 10));
+      // The sheet opened with a real, valid default.
+      expect(find.text('Reading goal'), findsOneWidget);
+      await tester.tap(find.text('Set goal'));
       await tester.pumpAndSettle();
 
-      expect(state.readingGoal, 12);
+      expect(find.text('Books per year'), findsWidgets);
+      expect(find.textContaining('/ 12 books'), findsOneWidget);
+    });
+
+    testWidgets('a goal target below 1 is refused', (tester) async {
+      final state = freshState();
+      await tester.pumpWidget(_wrap(state, const SettingsScreen()));
+      await tester.pumpAndSettle();
+      await scrollAndTap(tester, find.text('Reading goals'));
+      await scrollAndTap(tester, find.text('Set a goal'));
+
+      await tester.enterText(find.byType(TextField).first, '0');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set goal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose a target of at least 1.'), findsOneWidget);
     });
 
     testWidgets('appearance selection writes to shared state', (tester) async {

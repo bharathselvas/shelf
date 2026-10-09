@@ -6,33 +6,38 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../app/state/auth_state.dart';
+import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
-import '../../../../app/state/auth_state.dart';
-import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_import.dart';
+import '../../../goals/presentation/screens/goals_screen.dart';
 
-/// Settings for the few preferences that genuinely exist in this prototype.
+/// Settings.
 ///
-/// Appearance and reading goal write to the shared [ShelfState], so their
-/// effects are visible across the app. Rows for features that do not exist yet
-/// were removed rather than left as dead buttons.
+/// Every control here does something real and persists where that makes sense:
+/// * **Appearance** writes to durable settings and rebuilds the app theme.
+/// * **Reading goals** opens the real goal editor — progress is derived, never
+///   a stored number.
+/// * **Data** exports and imports the whole library, including everything this
+///   app persists.
+///
+/// Rows for features the current backend does not have are hidden rather than
+/// shown as dead controls.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final shelf = ShelfScope.of(context);
-    final theme = Theme.of(context);
     final c = context.c;
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Column(
           children: [
-            // App bar
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.sm,
@@ -48,6 +53,7 @@ class SettingsScreen extends StatelessWidget {
                       Icons.arrow_back_ios_new_rounded,
                       size: 20,
                     ),
+                    tooltip: 'Back',
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Text(
@@ -67,7 +73,6 @@ class SettingsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // APPEARANCE — actually changes the app theme
                     const _SectionHeader(label: 'APPEARANCE'),
                     ...AppAppearance.values.map(
                       (option) => _SettingsRow(
@@ -83,37 +88,27 @@ class SettingsScreen extends StatelessWidget {
                     ),
 
                     const SizedBox(height: AppSpacing.xxl),
+                    const _SectionHeader(label: 'READING'),
 
-                    // GENERAL
-                    const _SectionHeader(label: 'GENERAL'),
-
-                    _SettingsRow(
-                      label: 'Reading Goal',
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${shelf.readingGoal} books',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: c.inkSecondary,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Icon(
-                            Icons.chevron_right,
-                            size: 20,
-                            color: c.inkTertiary,
-                          ),
-                        ],
+                    if (shelf.libraryContentSupported)
+                      _SettingsRow(
+                        label: 'Reading goals',
+                        subtitle: 'Books per year, books per month, pages '
+                            'per month',
+                        trailing: Icon(
+                          Icons.chevron_right,
+                          size: 20,
+                          color: c.inkTertiary,
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const GoalsScreen()),
+                        ),
                       ),
-                      onTap: () => _showReadingGoalPicker(context, shelf),
-                    ),
 
                     const SizedBox(height: AppSpacing.xxxl),
 
                     // ACCOUNT — only meaningful when a real session exists.
-                    // Mock mode has no identity, so a sign-out row there would
-                    // be a control that does nothing.
                     if (AuthScope.maybeOf(context) case final auth?) ...[
                       const _SectionHeader(label: 'ACCOUNT'),
                       _SettingsRow(
@@ -129,17 +124,17 @@ class SettingsScreen extends StatelessWidget {
                         // prevents overlapping attempts.
                         onTap: auth.busy ? null : () => unawaited(auth.signOut()),
                       ),
+                      const SizedBox(height: AppSpacing.xxxl),
                     ],
 
                     // DATA — portable backup of the local library. Only
-                    // meaningful when the backend actually persists data
-                    // (local mode); mock and Supabase builds hide it.
+                    // meaningful when the backend actually persists data.
                     if (shelf.canTransferData) ...[
-                      const SizedBox(height: AppSpacing.xxxl),
                       const _SectionHeader(label: 'DATA'),
                       _SettingsRow(
-                        label: 'Export Shelf Data',
-                        subtitle: 'A portable, versioned JSON backup',
+                        label: 'Export library',
+                        subtitle: 'Books, sessions, goals, notes, bookmarks, '
+                            'quotes and reviews',
                         trailing: Icon(
                           Icons.upload_outlined,
                           size: 20,
@@ -148,15 +143,21 @@ class SettingsScreen extends StatelessWidget {
                         onTap: () => _exportData(context, shelf),
                       ),
                       _SettingsRow(
-                        label: 'Import Shelf Data',
-                        subtitle: 'Replaces the current library',
-                        trailing: const Icon(
+                        label: 'Import library',
+                        subtitle: 'Replaces everything currently stored',
+                        trailing: Icon(
                           Icons.download_outlined,
                           size: 20,
+                          color: c.inkTertiary,
                         ),
                         onTap: () => _importData(context, shelf),
                       ),
+                      const SizedBox(height: AppSpacing.xxxl),
                     ],
+
+                    const _SectionHeader(label: 'ABOUT'),
+                    const _AboutRows(),
+                    const SizedBox(height: AppSpacing.xxxl),
                   ],
                 ),
               ),
@@ -181,16 +182,14 @@ class SettingsScreen extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            path == null
-                ? 'Export cancelled'
-                : 'Shelf data exported to $path',
+            path == null ? 'Export cancelled' : 'Library exported to $path',
           ),
         ),
       );
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Export failed: $e')),
+        const SnackBar(content: Text('Export failed. Please try again.')),
       );
     }
   }
@@ -233,116 +232,153 @@ class SettingsScreen extends StatelessWidget {
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Import Shelf data?'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Replace everything stored?'),
         content: Text(
-          'This replaces the current library with:\n\n'
-          '${preview.bookCount} books, ${preview.shelfEntryCount} shelf entries, '
-          'profile "${preview.profile.name}".\n\n'
-          'Exported: ${preview.exportedAt.toIso8601String()}',
+          'This replaces your current library with:\n\n'
+          '${preview.bookCount} books, '
+          '${preview.shelfEntryCount} shelf entries, '
+          '${preview.sessionCount} reading sessions, '
+          '${preview.goalCount} goals, '
+          '${preview.noteCount} notes, '
+          '${preview.bookmarkCount} bookmarks, '
+          '${preview.quoteCount} quotes, '
+          '${preview.reviewCount} reviews.\n\n'
+          'Everything currently on this device will be lost. '
+          'Exported ${preview.exportedAt.toIso8601String()}',
+          style: Theme.of(context).textTheme.bodyMedium,
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: context.c.danger),
             child: const Text('Replace'),
           ),
         ],
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
     try {
+      // `context` is not touched after this point: the messenger was captured
+      // above precisely so a failed import cannot use a disposed context.
       await shelf.applyImport(preview);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Imported ${preview.bookCount} books and '
-            '${preview.shelfEntryCount} shelf entries.',
+            'Imported ${preview.bookCount} books, '
+            '${preview.sessionCount} sessions and '
+            '${preview.goalCount} goals.',
           ),
         ),
       );
     } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Import failed: $e')),
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Import failed. Your library was left unchanged.'),
+        ),
       );
     }
   }
-
-  Future<void> _showReadingGoalPicker(
-    BuildContext context,
-    ShelfState shelf,
-  ) async {
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppRadii.xl),
-        ),
-      ),
-      builder: (_) => _ReadingGoalSheet(initial: shelf.readingGoal),
-    );
-    // Committed only when the sheet returns a value; cancelling changes nothing.
-    if (picked != null) shelf.setReadingGoal(picked);
-  }
 }
 
-class _ReadingGoalSheet extends StatefulWidget {
-  final int initial;
-
-  const _ReadingGoalSheet({required this.initial});
+/// The About block: what this build is, and a plain statement of where the
+/// reader's data lives.
+class _AboutRows extends StatefulWidget {
+  const _AboutRows();
 
   @override
-  State<_ReadingGoalSheet> createState() => _ReadingGoalSheetState();
+  State<_AboutRows> createState() => _AboutRowsState();
 }
 
-class _ReadingGoalSheetState extends State<_ReadingGoalSheet> {
-  late int _goal = widget.initial;
+class _AboutRowsState extends State<_AboutRows> {
+  int? _sessionCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSessionCount();
+  }
+
+  Future<void> _loadSessionCount() async {
+    if (!ShelfScope.read(context).sessionsSupported) return;
+    final count = (await ShelfScope.read(context).recentHistory(limit: 1000))
+        .length;
+    if (mounted) setState(() => _sessionCount = count);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
+    final shelf = ShelfScope.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Shelf ${_appVersion()}',
+          style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'A local-first reading tracker. Your library, reading history and '
+          'notes are stored only on this device. There is no account, and '
+          'nothing you add is uploaded anywhere.',
+          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _AboutStat(
+          label: 'Books on your shelf',
+          value: '${shelf.bookCount}',
+        ),
+        _AboutStat(
+          label: 'Reading sessions recorded',
+          value: !shelf.sessionsSupported
+              ? 'Not available'
+              : _sessionCount == null
+              ? '…'
+              : '$_sessionCount',
+        ),
+        const _AboutStat(label: 'Storage', value: 'On this device'),
+      ],
+    );
+  }
+
+  static String _appVersion() => const String.fromEnvironment(
+    'FLUTTER_BUILD_NAME',
+    defaultValue: '1.0.0',
+  );
+}
+
+class _AboutStat extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _AboutStat({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
     return Padding(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text('Reading Goal', style: AppTextStyles.headlineMedium),
-          const SizedBox(height: AppSpacing.xxl),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _StepBtn(
-                icon: Icons.remove,
-                onTap: _goal > 1 ? () => setState(() => _goal--) : null,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xxxl,
-                ),
-                child: Text(
-                  '$_goal books',
-                  style: AppTextStyles.displayMedium.copyWith(
-                    color: context.c.ink,
-                  ),
-                ),
-              ),
-              _StepBtn(icon: Icons.add, onTap: () => setState(() => _goal++)),
-            ],
+          Text(
+            label,
+            style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
           ),
-          const SizedBox(height: AppSpacing.xxl),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => Navigator.pop(context, _goal),
-              child: const Text('Save'),
+          Text(
+            value,
+            style: AppTextStyles.bodySmall.copyWith(
+              color: c.ink,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
         ],
       ),
     );
@@ -365,7 +401,9 @@ class _SectionHeader extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: AppTextStyles.sectionHeader.copyWith(color: context.c.inkSecondary),
+        style: AppTextStyles.sectionHeader.copyWith(
+          color: context.c.inkSecondary,
+        ),
       ),
     );
   }
@@ -390,6 +428,7 @@ class _SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -405,15 +444,13 @@ class _SettingsRow extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    style: AppTextStyles.bodyLarge.copyWith(
-                      color: context.c.ink,
-                    ),
+                    style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
                   ),
                   if (subtitle != null)
                     Text(
                       subtitle!,
                       style: AppTextStyles.caption.copyWith(
-                        color: context.c.inkTertiary,
+                        color: c.inkTertiary,
                       ),
                     ),
                 ],
@@ -421,38 +458,6 @@ class _SettingsRow extends StatelessWidget {
             ),
             ?trailing,
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StepBtn extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  const _StepBtn({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Opacity(
-      opacity: enabled ? 1 : 0.4,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            border: Border.all(color: context.c.border),
-            borderRadius: BorderRadius.circular(AppRadii.sm),
-          ),
-          child: Icon(
-            icon,
-            size: 20,
-            color: enabled ? context.c.ink : context.c.inkTertiary,
-          ),
         ),
       ),
     );
