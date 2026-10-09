@@ -128,13 +128,9 @@ class ReadingStreakCalculator {
   /// True when [later] is exactly one calendar day after [earlier].
   ///
   /// Compares calendar fields rather than adding 24h, so a DST transition
-  /// (a 23- or 25-hour local day) does not split a genuine streak.
+  /// (a 23- or 25-hour local day) does not split a genuine streak, and a month
+  /// or year boundary is handled without special cases.
   static bool _isNextDay(DateTime earlier, DateTime later) {
-    if (later.year != earlier.year ||
-        later.month != earlier.month ||
-        later.day != earlier.day) {
-      return false;
-    }
     final next = DateTime(earlier.year, earlier.month, earlier.day + 1);
     return later.year == next.year &&
         later.month == next.month &&

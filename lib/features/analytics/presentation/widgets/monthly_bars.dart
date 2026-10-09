@@ -1,49 +1,59 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 
-/// Monthly bar chart, per the Figma analytics design.
+/// Bar chart of pages read per month, from real sessions.
 ///
-/// Twelve 8px violet bars (radius 4) with month-initial labels. Heights are
-/// the design's sample proportions — illustrative until history is tracked.
+/// Bars are scaled against the busiest month on screen, so the tallest is always
+/// the same height and the reader can compare months at a glance. Months with
+/// no reading show as a thin baseline tick rather than being dropped, so a gap
+/// in the record stays visible as a gap.
 class MonthlyBars extends StatelessWidget {
-  const MonthlyBars({super.key});
+  final List<int> values;
+  final List<String> labels;
 
-  static const List<double> _heights = [
-    38, 50, 73, 27, 61, 50, 38, 50, 61, 84, 50, 61,
-  ];
-  static const List<String> _labels = [
-    'J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D',
-  ];
+  const MonthlyBars({
+    super.key,
+    required this.values,
+    required this.labels,
+  });
+
+  static const _maxBar = 84.0;
 
   @override
   Widget build(BuildContext context) {
-    // 104px fits the tallest Figma column (84 bar + 6 gap + ~14 label);
-    // the design's 100px frame clips it by 2px on each side.
+    final c = context.c;
+    if (values.isEmpty) return const SizedBox.shrink();
+    final max = values.fold<int>(0, (m, v) => v > m ? v : m);
+
+    // 104px fits the tallest bar (84) + 6 gap + ~14 label, matching the
+    // design's frame.
     return SizedBox(
       height: 104,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.end,
-        children: List.generate(12, (i) {
+        children: List.generate(values.length, (i) {
+          final fraction = max == 0 ? 0.0 : values[i] / max;
+          final height = values[i] == 0 ? 3.0 : _maxBar * fraction;
           return Column(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               Container(
                 width: 8,
-                height: _heights[i],
+                height: height,
                 decoration: BoxDecoration(
-                  color: AppColors.analyticsLine,
+                  color: values[i] == 0 ? c.track : c.chartLine,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
               const SizedBox(height: 6),
               Text(
-                _labels[i],
-                style: const TextStyle(
+                i < labels.length ? labels[i] : '',
+                style: AppTextStyles.labelSmall.copyWith(
+                  color: c.inkTertiary,
                   fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.analyticsTertiary,
                 ),
               ),
             ],

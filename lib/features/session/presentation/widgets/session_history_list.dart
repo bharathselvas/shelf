@@ -1,32 +1,38 @@
 import 'package:flutter/material.dart';
 
-import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
-import '../../../../domain/models/reading_session.dart';
 import '../session_display.dart';
+import '../../../../domain/models/reading_session.dart';
+import '../../../../app/state/shelf_state.dart';
 
-/// Renders persisted reading sessions newest-first.
+/// A single historical session row with edit and delete actions.
 ///
-/// Every figure shown comes from the stored session: the page range and page
-/// count from the pages recorded when it ended, and the duration from its own
-/// timestamps. Nothing is recomputed from the book's current progress, so a
-/// session never appears to change because reading has moved on.
-///
-/// A session whose book is no longer on the shelf still renders (from its own
-/// recorded data) rather than crashing or being hidden — history is its own
-/// record.
+/// The two actions are destructive-capable, so delete is confirmed by the
+/// caller before it reaches the repository. The row shows only real recorded
+/// data: the page range, the pages covered and the elapsed time, all derived
+/// from the session's own fields.
 class SessionHistoryList extends StatelessWidget {
   final List<ReadingSession> sessions;
 
   /// Shows the book title above each entry, for the cross-library history.
   final bool showBook;
 
+  /// Invoked when the reader asks to edit a session. `null` hides the action —
+  /// used by the per-book view on Book Details, where the running session must
+  /// not be editable and each row is edited in place instead.
+  final void Function(ReadingSession session)? onEdit;
+
+  /// Invoked when the reader asks to delete a session. `null` hides the action.
+  final Future<void> Function(ReadingSession session)? onDelete;
+
   const SessionHistoryList({
     super.key,
     required this.sessions,
     this.showBook = false,
+    this.onEdit,
+    this.onDelete,
   });
 
   @override
@@ -57,7 +63,12 @@ class SessionHistoryList extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           for (final session in groups[day]!)
-            _SessionRow(session: session, showBook: showBook),
+            _SessionRow(
+              session: session,
+              showBook: showBook,
+              onEdit: onEdit,
+              onDelete: onDelete,
+            ),
           const SizedBox(height: AppSpacing.lg),
         ],
       ],
@@ -68,8 +79,15 @@ class SessionHistoryList extends StatelessWidget {
 class _SessionRow extends StatelessWidget {
   final ReadingSession session;
   final bool showBook;
+  final void Function(ReadingSession session)? onEdit;
+  final Future<void> Function(ReadingSession session)? onDelete;
 
-  const _SessionRow({required this.session, required this.showBook});
+  const _SessionRow({
+    required this.session,
+    required this.showBook,
+    this.onEdit,
+    this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -102,9 +120,7 @@ class _SessionRow extends StatelessWidget {
                   // pages this session covered, and a book may have no known
                   // length at all.
                   'Pages ${formatSessionPageRange(session.startPage, session.endPage)}',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: c.inkSecondary,
-                  ),
+                  style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
@@ -115,8 +131,58 @@ class _SessionRow extends StatelessWidget {
               ],
             ),
           ),
+          if (onEdit != null || onDelete != null) _RowActions(
+            title: book?.title ?? session.bookId,
+            onEdit: onEdit == null
+                ? null
+                : () => onEdit!(session),
+            onDelete: onDelete == null ? null : () => onDelete!(session),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Icon actions for one session row.
+///
+/// Both are icon-only, so each carries a tooltip *and* a semantic label — the
+/// tooltip is not reachable by a screen reader, and the labels name the book so
+/// two identical-looking rows are still distinguishable when read aloud.
+class _RowActions extends StatelessWidget {
+  final String title;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  const _RowActions({
+    required this.title,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onEdit != null)
+          IconButton(
+            onPressed: onEdit,
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Edit reading session for $title',
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        if (onDelete != null)
+          IconButton(
+            onPressed: onDelete,
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Delete reading session for $title',
+            color: context.c.danger,
+            icon: const Icon(Icons.delete_outline),
+          ),
+      ],
     );
   }
 }
@@ -135,11 +201,7 @@ class EmptyReadingHistory extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
       child: Column(
         children: [
-          Icon(
-            Icons.history_rounded,
-            size: 40,
-            color: c.inkTertiary,
-          ),
+          Icon(Icons.history_rounded, size: 40, color: c.inkTertiary),
           const SizedBox(height: AppSpacing.md),
           Text(
             message,

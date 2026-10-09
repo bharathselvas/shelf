@@ -26,6 +26,11 @@ import 'book_content.dart';
 import 'shelf_id_generator.dart';
 import 'shelf_validation.dart';
 
+// `ShelfValidationError` is what [ShelfState.lastValidationError] returns, so
+// callers should not have to know which file inside the state layer declares
+// it.
+export 'shelf_validation.dart';
+
 /// Appearance options exposed by the Settings screen.
 enum AppAppearance {
   light('Light'),
@@ -187,6 +192,16 @@ class ShelfState extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// Monotonic counter, bumped on every notification.
+  ///
+  /// Screens that load data asynchronously cannot rely on the notification
+  /// alone: by the time their future resolves the shelf may have changed again.
+  /// They compare this value before and after a load and re-fetch when it moved,
+  /// which keeps derived panels (analytics, goals, streaks) from showing figures
+  /// that no longer match the library.
+  int _revision = 0;
+  int get revision => _revision;
+
   @override
   void dispose() {
     _disposed = true;
@@ -195,6 +210,7 @@ class ShelfState extends ChangeNotifier {
 
   void _notify() {
     if (_disposed) return;
+    _revision++;
     notifyListeners();
   }
 

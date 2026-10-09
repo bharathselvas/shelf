@@ -45,7 +45,8 @@ enum AnalyticsPeriod {
           from: DateTime(nowLocal.year),
           to: day,
         ),
-      // All time has no lower bound; the caller supplies the earliest session.
+      // All time has no lower bound of its own; the builder narrows it to the
+      // reader's earliest session via [_effectiveAllTimeRange].
       AnalyticsPeriod.allTime => (from: DateTime(1970), to: day),
     };
   }
@@ -86,7 +87,18 @@ class ReadingAnalyticsBuilder {
     required AnalyticsPeriod period,
     required DateTime nowLocal,
   }) {
-    final range = period.range(nowLocal);
+    // All-time starts at the reader's first session rather than the epoch: a
+    // 1970 lower bound would make the heatmap try to draw 2,900 empty weeks.
+    final range = period == AnalyticsPeriod.allTime && allSessions.isNotEmpty
+        ? (
+            from: localDayOfInstant(
+              allSessions
+                  .map((s) => s.startedAt)
+                  .reduce((a, b) => a.isBefore(b) ? a : b),
+            ),
+            to: period.range(nowLocal).to,
+          )
+        : period.range(nowLocal);
 
     final inRange = allSessions.where((s) {
       final start = s.startedAt;

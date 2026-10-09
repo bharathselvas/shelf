@@ -1,28 +1,47 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 
-/// Reading-pace sparkline, per the Figma analytics design.
+/// Reading-pace sparkline over a real page series.
 ///
-/// Violet 2.5px smooth line over a dashed average with an `avg N` label and
-/// axis labels underneath. The series is illustrative sample content (the app
-/// does not track reading sessions yet); each period maps to a fixed shape so
-/// the selector visibly changes the chart.
+/// Takes the actual pages read per bucket and plots them, with a dashed line at
+/// the mean. The series comes from [ReadingAnalyticsBuilder.paceSeries], so the
+/// shape on screen is the reader's history rather than a fixed pattern.
+///
+/// Zero buckets are plotted as zero: gaps stay visible instead of being
+/// compressed away, which would imply continuous reading.
 class PaceChart extends StatelessWidget {
-  final List<double> points;
+  /// Pages read per bucket, oldest first.
+  final List<int> values;
+
+  /// Axis label per bucket, same length as [values].
   final List<String> axisLabels;
+
+  /// Label for the dashed mean line.
   final String averageLabel;
 
   const PaceChart({
     super.key,
-    required this.points,
+    required this.values,
     required this.axisLabels,
     required this.averageLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    final avg = points.reduce((a, b) => a + b) / points.length;
+    final c = context.c;
+    if (values.isEmpty) return const SizedBox.shrink();
+
+    final max = values.fold<int>(0, (m, v) => v > m ? v : m);
+    // Normalise against the peak, so a modest month fills the frame and an
+    // empty one does not draw a flat line at the top.
+    final total = values.fold<int>(0, (sum, v) => sum + v);
+    final average = total / values.length;
+    final normalised = max == 0
+        ? List<double>.filled(values.length, 0)
+        : values.map((v) => v / max).toList();
+
     return Column(
       children: [
         SizedBox(
@@ -32,38 +51,61 @@ class PaceChart extends StatelessWidget {
             children: [
               CustomPaint(
                 size: Size.infinite,
-                painter: _SparklinePainter(points: points, average: avg),
+                painter: _SparklinePainter(
+                  points: normalised,
+                  average: max == 0 ? 0.0 : average / max,
+                  lineColor: c.chartLine,
+                  guideColor: c.inkTertiary,
+                ),
               ),
               Positioned(
                 right: 0,
-                top: (1 - avg.clamp(0.0, 1.0)) * 120 - 22,
+                top: ((1 - (max == 0 ? 0.0 : average / max)) * 120 - 20)
+                    .clamp(0.0, 96.0),
                 child: Text(
                   averageLabel,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.analyticsTertiary,
-                  ),
+                  style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: axisLabels
-              .map(
-                (l) => Text(
-                  l,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.analyticsTertiary,
-                  ),
-                ),
-              )
-              .toList(),
-        ),
+        _AxisRow(labels: axisLabels, colors: c),
+      ],
+    );
+  }
+}
+
+/// Evenly spaced axis labels, always showing the first and last.
+///
+/// Long ranges have more buckets than fit, so the labels are thinned rather
+/// than overlapped.
+class _AxisRow extends StatelessWidget {
+  final List<String> labels;
+  final ShelfColors colors;
+
+  const _AxisRow({required this.labels, required this.colors});
+
+  static const _maxLabels = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    if (labels.isEmpty) return const SizedBox.shrink();
+    final stride = (labels.length / _maxLabels).ceil();
+    final shown = <int>[
+      for (var i = 0; i < labels.length; i += stride) i,
+    ];
+    if (shown.last != labels.length - 1) shown.add(labels.length - 1);
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final index in shown)
+          Text(
+            labels[index],
+            style: AppTextStyles.caption.copyWith(color: colors.inkTertiary),
+          ),
       ],
     );
   }
@@ -72,8 +114,15 @@ class PaceChart extends StatelessWidget {
 class _SparklinePainter extends CustomPainter {
   final List<double> points;
   final double average;
+  final Color lineColor;
+  final Color guideColor;
 
-  _SparklinePainter({required this.points, required this.average});
+  _SparklinePainter({
+    required this.points,
+    required this.average,
+    required this.lineColor,
+    required this.guideColor,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -93,7 +142,7 @@ class _SparklinePainter extends CustomPainter {
     // Dashed average line across the frame.
     final avgY = pad + (1 - average.clamp(0.0, 1.0)) * h;
     final dash = Paint()
-      ..color = AppColors.analyticsTertiary
+      ..color = guideColor
       ..strokeWidth = 1;
     const step = 5.0, gap = 4.0;
     var x = pad;
@@ -122,7 +171,7 @@ class _SparklinePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = AppColors.analyticsLine
+        ..color = lineColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5
         ..strokeCap = StrokeCap.round
@@ -132,5 +181,5 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SparklinePainter old) =>
-      old.points != points || old.average != average;
+      old.points != points || old.average != average || old.lineColor != lineColor;
 }
