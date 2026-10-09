@@ -1,7 +1,7 @@
 /// Persisted user preferences, regardless of where they are stored.
 ///
 /// Kept deliberately small: the product's actual preferences only. The string
-/// [appearance] holds a stable identifier (e.g. 'light', 'dark', 'dynamic')
+/// [appearance] holds a stable identifier (e.g. 'light', 'dark', 'system')
 /// mapped by the application layer, so the domain stays Flutter-free.
 class AppSettings {
   const AppSettings({required this.readingGoal, required this.appearance});

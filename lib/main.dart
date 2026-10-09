@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/shelf_colors.dart';
 import 'core/constants/app_spacing.dart';
 import 'features/home/presentation/screens/home_screen.dart';
 import 'features/shelf/presentation/screens/shelf_screen.dart';
@@ -197,10 +198,10 @@ class _InitErrorScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.cloud_off_outlined,
                   size: 56,
-                  color: AppColors.navInactive,
+                  color: context.c.navInactive,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
@@ -362,10 +363,10 @@ class _ProfileLoadFailureScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
+                Icon(
                   Icons.person_off_outlined,
                   size: 56,
-                  color: AppColors.navInactive,
+                  color: context.c.navInactive,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
@@ -565,8 +566,9 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.c;
     final activeColor = AppColors.navActive;
-    final inactiveColor = AppColors.navInactive;
+    final inactiveColor = colors.navInactive;
 
     // The nav bar has no visible text labels by design, so the label is exposed
     // to screen readers via the semantic label instead.

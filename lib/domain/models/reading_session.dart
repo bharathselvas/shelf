@@ -60,4 +60,50 @@ class ReadingSession {
 
   /// How long the session lasted. Always a positive duration.
   Duration get duration => endedAt.difference(startedAt);
+
+  /// The same session with edited fields, keeping its id and creation instant.
+  ///
+  /// Goes through the constructor, so every invariant above is re-checked: an
+  /// edit that would produce an end before the start, or pages moving backwards,
+  /// throws instead of being persisted. [pagesRead] and [duration] follow the
+  /// new fields automatically, so a stored session can never carry a total that
+  /// disagrees with its own page range.
+  ReadingSession copyWith({
+    DateTime? startedAt,
+    DateTime? endedAt,
+    int? startPage,
+    int? endPage,
+  }) => ReadingSession(
+    id: id,
+    bookId: bookId,
+    startedAt: startedAt ?? this.startedAt,
+    endedAt: endedAt ?? this.endedAt,
+    startPage: startPage ?? this.startPage,
+    endPage: endPage ?? this.endPage,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReadingSession &&
+      other.id == id &&
+      other.bookId == bookId &&
+      other.startedAt.isAtSameMomentAs(startedAt) &&
+      other.endedAt.isAtSameMomentAs(endedAt) &&
+      other.startPage == startPage &&
+      other.endPage == endPage;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    bookId,
+    startedAt.toUtc(),
+    endedAt.toUtc(),
+    startPage,
+    endPage,
+  );
+
+  @override
+  String toString() =>
+      'ReadingSession($id, book: $bookId, pages: $startPage->$endPage, '
+      '${duration.inMinutes}m)';
 }

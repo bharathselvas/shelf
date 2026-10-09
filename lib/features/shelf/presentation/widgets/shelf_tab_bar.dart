@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 
 /// The "All · Reading · Finished · Want to Read" tab bar on the shelf screen.
 /// Matches Figma: underline-style active indicator, no background pill.
@@ -19,6 +19,7 @@ class ShelfTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(
@@ -36,9 +37,7 @@ class ShelfTabBar extends StatelessWidget {
               decoration: BoxDecoration(
                 border: Border(
                   bottom: BorderSide(
-                    color: isSelected
-                        ? AppColors.primary
-                        : Colors.transparent,
+                    color: isSelected ? c.primary : Colors.transparent,
                     width: 2,
                   ),
                 ),
@@ -46,9 +45,7 @@ class ShelfTabBar extends StatelessWidget {
               child: Text(
                 tabs[i],
                 style: AppTextStyles.titleMedium.copyWith(
-                  color: isSelected
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
+                  color: isSelected ? c.primary : c.inkSecondary,
                   fontWeight: isSelected
                       ? FontWeight.w600
                       : FontWeight.w400,

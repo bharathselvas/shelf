@@ -60,7 +60,10 @@ void main() {
       final version =
           (db.select('PRAGMA user_version').first.values.first as int);
       expect(version, shelfSchemaVersion);
-      expect(shelfSchemaVersion, 3);
+      // Pinned so a schema bump is a deliberate edit to this test rather than a
+      // silent change: `shelfSchemaVersion` alone would pass whatever the
+      // constant said.
+      expect(shelfSchemaVersion, 4);
     });
 
     test('the sessions table and its history indexes exist', () {

@@ -7,8 +7,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/auth_state.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_import.dart';
@@ -25,6 +25,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final shelf = ShelfScope.of(context);
     final theme = Theme.of(context);
+    final c = context.c;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -46,7 +47,6 @@ class SettingsScreen extends StatelessWidget {
                     icon: const Icon(
                       Icons.arrow_back_ios_new_rounded,
                       size: 20,
-                      color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -54,6 +54,7 @@ class SettingsScreen extends StatelessWidget {
                     'Settings',
                     style: AppTextStyles.headlineMedium.copyWith(
                       fontWeight: FontWeight.w700,
+                      color: c.ink,
                     ),
                   ),
                 ],
@@ -71,15 +72,11 @@ class SettingsScreen extends StatelessWidget {
                     ...AppAppearance.values.map(
                       (option) => _SettingsRow(
                         label: option.label,
-                        subtitle: option == AppAppearance.dynamic
+                        subtitle: option == AppAppearance.system
                             ? "Follows your device's theme"
                             : null,
                         trailing: option == shelf.appearance
-                            ? const Icon(
-                                Icons.check,
-                                size: 20,
-                                color: AppColors.primary,
-                              )
+                            ? Icon(Icons.check, size: 20, color: c.primary)
                             : null,
                         onTap: () => shelf.appearance = option,
                       ),
@@ -98,14 +95,14 @@ class SettingsScreen extends StatelessWidget {
                           Text(
                             '${shelf.readingGoal} books',
                             style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.textSecondary,
+                              color: c.inkSecondary,
                             ),
                           ),
                           const SizedBox(width: AppSpacing.xs),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right,
                             size: 20,
-                            color: AppColors.textTertiary,
+                            color: c.inkTertiary,
                           ),
                         ],
                       ),
@@ -122,10 +119,10 @@ class SettingsScreen extends StatelessWidget {
                       _SettingsRow(
                         label: 'Sign out',
                         subtitle: auth.busy ? 'Signing out…' : null,
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.logout,
                           size: 20,
-                          color: AppColors.textTertiary,
+                          color: c.inkTertiary,
                         ),
                         // Wrapped because the row takes a VoidCallback while
                         // signOut is async; the busy flag in the row already
@@ -143,10 +140,10 @@ class SettingsScreen extends StatelessWidget {
                       _SettingsRow(
                         label: 'Export Shelf Data',
                         subtitle: 'A portable, versioned JSON backup',
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.upload_outlined,
                           size: 20,
-                          color: AppColors.textTertiary,
+                          color: c.inkTertiary,
                         ),
                         onTap: () => _exportData(context, shelf),
                       ),
@@ -327,7 +324,12 @@ class _ReadingGoalSheetState extends State<_ReadingGoalSheet> {
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.xxxl,
                 ),
-                child: Text('$_goal books', style: AppTextStyles.displayMedium),
+                child: Text(
+                  '$_goal books',
+                  style: AppTextStyles.displayMedium.copyWith(
+                    color: context.c.ink,
+                  ),
+                ),
               ),
               _StepBtn(icon: Icons.add, onTap: () => setState(() => _goal++)),
             ],
@@ -361,7 +363,10 @@ class _SectionHeader extends StatelessWidget {
         AppSpacing.screenPadding,
         AppSpacing.sm,
       ),
-      child: Text(label, style: AppTextStyles.sectionHeader),
+      child: Text(
+        label,
+        style: AppTextStyles.sectionHeader.copyWith(color: context.c.inkSecondary),
+      ),
     );
   }
 }
@@ -398,9 +403,19 @@ class _SettingsRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label, style: AppTextStyles.bodyLarge),
+                  Text(
+                    label,
+                    style: AppTextStyles.bodyLarge.copyWith(
+                      color: context.c.ink,
+                    ),
+                  ),
                   if (subtitle != null)
-                    Text(subtitle!, style: AppTextStyles.caption),
+                    Text(
+                      subtitle!,
+                      style: AppTextStyles.caption.copyWith(
+                        color: context.c.inkTertiary,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -430,13 +445,13 @@ class _StepBtn extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: context.c.border),
             borderRadius: BorderRadius.circular(AppRadii.sm),
           ),
           child: Icon(
             icon,
             size: 20,
-            color: enabled ? AppColors.textPrimary : AppColors.textTertiary,
+            color: enabled ? context.c.ink : context.c.inkTertiary,
           ),
         ),
       ),

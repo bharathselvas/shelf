@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../app/state/active_reading_session.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../session_display.dart';
 
 /// Start/stop control and live state for the reading session on one book.
@@ -53,14 +53,14 @@ class _ActiveSessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shelf = ShelfScope.of(context);
-    final theme = Theme.of(context);
+    final c = context.c;
     final pagesRead = active.pagesReadSoFar(currentPage);
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.cardPadding),
       decoration: BoxDecoration(
-        color: AppColors.primaryLight,
+        color: c.primaryContainer,
         borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Column(
@@ -68,26 +68,23 @@ class _ActiveSessionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.menu_book_rounded,
                 size: 18,
-                color: AppColors.primary,
+                color: c.onPrimaryContainer,
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
                 'Reading now',
                 style: AppTextStyles.titleMedium.copyWith(
-                  color: AppColors.primary,
+                  color: c.onPrimaryContainer,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          _detail(
-            'Started at',
-            formatSessionClockTime(active.startedAt.toLocal()),
-          ),
+          _detail('Started at', formatSessionClockTime(active.startedAt.toLocal())),
           _detail('Current page', '$currentPage'),
           _detail('Pages this session', formatSessionPages(pagesRead)),
           const SizedBox(height: AppSpacing.lg),
@@ -96,13 +93,13 @@ class _ActiveSessionCard extends StatelessWidget {
             child: ElevatedButton(
               onPressed: () => _endSession(context, shelf),
               style: ElevatedButton.styleFrom(
-                backgroundColor: theme.colorScheme.surface,
-                foregroundColor: AppColors.primary,
+                backgroundColor: c.card,
+                foregroundColor: c.onPrimaryContainer,
               ),
               child: Text(
                 'End Session',
                 style: AppTextStyles.headlineSmall.copyWith(
-                  color: AppColors.primary,
+                  color: c.onPrimaryContainer,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -113,29 +110,33 @@ class _ActiveSessionCard extends StatelessWidget {
     );
   }
 
-  static Widget _detail(String label, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-    child: Row(
-      children: [
-        Text(
-          label,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-        const Spacer(),
-        Flexible(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.bodyMedium.copyWith(
-              fontWeight: FontWeight.w600,
+  static Widget _detail(String label, String value) => Builder(
+    builder: (context) {
+      final c = context.c;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
             ),
-          ),
+            const Spacer(),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: c.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
+      );
+    },
   );
 
   Future<void> _endSession(BuildContext context, ShelfState shelf) async {
@@ -163,7 +164,9 @@ class _StartSessionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shelf = ShelfScope.of(context);
+    final c = context.c;
     final blocked = blockedBy != null;
+    final muted = c.inkTertiary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,14 +178,12 @@ class _StartSessionButton extends StatelessWidget {
             icon: Icon(
               Icons.play_arrow_rounded,
               size: 18,
-              color: blocked
-                  ? AppColors.textTertiary
-                  : AppColors.primary,
+              color: blocked ? muted : c.primary,
             ),
             label: Text(
               'Start Reading Session',
               style: AppTextStyles.headlineSmall.copyWith(
-                color: blocked ? AppColors.textTertiary : AppColors.primary,
+                color: blocked ? muted : c.primary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -192,9 +193,7 @@ class _StartSessionButton extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'End the session for "$blockedBy" before starting another.',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
           ),
         ],
       ],

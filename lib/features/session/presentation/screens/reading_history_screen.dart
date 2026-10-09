@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../widgets/session_history_list.dart';
 
@@ -33,6 +33,7 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
@@ -52,13 +53,15 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                     icon: const Icon(
                       Icons.arrow_back_ios_new_rounded,
                       size: 20,
-                      color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Text(
                     'Reading History',
-                    style: AppTextStyles.headlineLarge.copyWith(fontSize: 22),
+                    style: AppTextStyles.headlineLarge.copyWith(
+                      fontSize: 22,
+                      color: c.ink,
+                    ),
                   ),
                 ],
               ),

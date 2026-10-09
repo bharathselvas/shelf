@@ -361,7 +361,7 @@ void main() {
     test('appearance maps to theme modes', () {
       expect(AppAppearance.light.themeMode.name, 'light');
       expect(AppAppearance.dark.themeMode.name, 'dark');
-      expect(AppAppearance.dynamic.themeMode.name, 'system');
+      expect(AppAppearance.system.themeMode.name, 'system');
     });
 
     test('removeBook empties the library', () async {

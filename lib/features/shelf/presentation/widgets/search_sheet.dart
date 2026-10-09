@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/book.dart';
 import '../../../../domain/models/shelf_book.dart';
@@ -30,6 +30,9 @@ class _SearchSheetState extends State<SearchSheet> {
   bool _loading = false;
   String? _error;
 
+  /// The most recently submitted query, so Retry repeats it verbatim.
+  String _lastQuery = '';
+
   /// Debounced search: Firestore-style keystroke storms are what a 400ms
   /// debounce prevents; explicit submission skips the wait.
   void _onChanged(String query) {
@@ -47,6 +50,9 @@ class _SearchSheetState extends State<SearchSheet> {
   }
 
   void _run(String query) async {
+    // A second keystroke-driven search supersedes an in-flight one; remember
+    // the query so the error state's Retry re-runs what actually failed.
+    _lastQuery = query;
     setState(() {
       _loading = true;
       _error = null;
@@ -99,6 +105,7 @@ class _SearchSheetState extends State<SearchSheet> {
   Widget build(BuildContext context) {
     final shelf = ShelfScope.of(context);
     final theme = Theme.of(context);
+    final c = context.c;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -124,7 +131,7 @@ class _SearchSheetState extends State<SearchSheet> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.border,
+                color: c.border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -142,11 +149,7 @@ class _SearchSheetState extends State<SearchSheet> {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: 'Search books...',
-                  hintStyle: AppTextStyles.bodyMedium,
-                  prefixIcon: const Icon(
-                    Icons.search,
-                    color: AppColors.textSecondary,
-                  ),
+                  prefixIcon: Icon(Icons.search, color: c.inkSecondary),
                 ),
               ),
             ),
@@ -155,7 +158,10 @@ class _SearchSheetState extends State<SearchSheet> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
-                  ? _SearchError(message: _error!)
+                  ? _SearchError(
+                      message: _error!,
+                      onRetry: () => _run(_lastQuery),
+                    )
                   : _results.isEmpty
                   ? _NoResults(searched: _searched)
                   : ListView.separated(
@@ -223,7 +229,7 @@ class _ResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.c;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(
         vertical: AppSpacing.sm,
@@ -238,27 +244,22 @@ class _ResultTile extends StatelessWidget {
           errorBuilder: (_, _, _) => Container(
             width: 40,
             height: 56,
-            color: AppColors.primaryLight,
-            child: const Icon(Icons.book, size: 20, color: AppColors.primary),
+            color: c.primaryContainer,
+            child: Icon(Icons.book, size: 20, color: c.onPrimaryContainer),
           ),
         ),
       ),
-      title: Text(book.title, style: AppTextStyles.titleMedium),
-      subtitle: Text(book.author, style: AppTextStyles.bodySmall),
+      title: Text(book.title, style: AppTextStyles.titleMedium.copyWith(color: c.ink)),
+      subtitle: Text(book.author, style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary)),
       onTap: onOpen,
       trailing: isAdded
-          ? _Tag(
-              label: 'Added',
-              background: AppColors.primaryLight,
-              foreground: AppColors.primary,
-            )
-          : InkWell(
-              onTap: onAdd,
-              child: _Tag(
-                label: 'Add to Shelf',
-                background: theme.colorScheme.surface,
-                foreground: AppColors.primary,
-                bordered: true,
+          ? const _Tag(label: 'On shelf')
+          : Semantics(
+              button: true,
+              label: 'Add ${book.title} to your shelf',
+              child: InkWell(
+                onTap: onAdd,
+                child: _Tag(label: 'Add to Shelf', bordered: true),
               ),
             ),
     );
@@ -267,33 +268,27 @@ class _ResultTile extends StatelessWidget {
 
 class _Tag extends StatelessWidget {
   final String label;
-  final Color background;
-  final Color foreground;
   final bool bordered;
 
-  const _Tag({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    this.bordered = false,
-  });
+  const _Tag({required this.label, this.bordered = false});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: background,
+        color: bordered ? Colors.transparent : c.primaryContainer,
         borderRadius: BorderRadius.circular(6),
-        border: bordered ? Border.all(color: AppColors.border) : null,
+        border: bordered ? Border.all(color: c.border) : null,
       ),
       child: Text(
         label,
         style: AppTextStyles.labelSmall.copyWith(
-          color: foreground,
+          color: c.onPrimaryContainer,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -308,24 +303,21 @@ class _NoResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxxl),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.search_off,
-              size: 48,
-              color: AppColors.textTertiary,
-            ),
+            Icon(Icons.search_off, size: 48, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
             Text(
               searched
                   ? 'No books match that search'
                   : 'Search Google Books for real book metadata',
               textAlign: TextAlign.center,
-              style: AppTextStyles.bodyMedium,
+              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
             ),
           ],
         ),
@@ -333,22 +325,34 @@ class _NoResults extends StatelessWidget {
     );
   }
 }
+
+/// A failed search. The message comes from the provider layer and is already
+/// user-safe; [onRetry] re-runs the same query so the reader is never stranded
+/// on a dead end.
 class _SearchError extends StatelessWidget {
   final String message;
+  final VoidCallback onRetry;
 
-  const _SearchError({required this.message});
+  const _SearchError({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxxl),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.cloud_off_outlined, size: 48, color: AppColors.textTertiary),
+            Icon(Icons.cloud_off_outlined, size: 48, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
-            Text(message, textAlign: TextAlign.center, style: AppTextStyles.bodyMedium),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

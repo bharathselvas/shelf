@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/shelf_colors.dart';
 
 /// Compact genre donut for the analytics genre card, per the Figma design.
 ///
@@ -20,6 +21,7 @@ class GenreDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final total = genres.values.fold<int>(0, (s, v) => s + v);
     final entries = genres.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -74,10 +76,10 @@ class GenreDonutChart extends StatelessWidget {
                     Flexible(
                       child: Text(
                         '$short ($pct%)',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.analyticsInk,
+                          color: c.ink,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),

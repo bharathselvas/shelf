@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
-import 'package:shelf/core/theme/app_colors.dart';
 import 'package:shelf/core/theme/app_text_styles.dart';
+import 'package:shelf/core/theme/shelf_colors.dart';
 
 /// Reusable book cover widget with proper aspect ratio.
 /// Displays network image or fallback gradient cover.
@@ -134,6 +134,7 @@ class BookGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -149,7 +150,7 @@ class BookGridCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyles.labelMedium.copyWith(
-              color: AppColors.textPrimary,
+              color: c.ink,
               fontWeight: FontWeight.w600,
               fontSize: 13,
             ),
@@ -159,7 +160,7 @@ class BookGridCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
+              color: c.inkSecondary,
               fontSize: 11,
             ),
           ),

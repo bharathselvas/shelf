@@ -26,11 +26,18 @@ void _ensureSqlite() {
   }
 }
 
-/// Schema version 2 adds the Google Books metadata columns to `books` and
-/// makes `total_pages` nullable (the API does not always report a page
-/// count, and the domain never invents one). Version 3 adds the
-/// `reading_sessions` table for persisted reading sessions (Phase 4A).
-const int shelfSchemaVersion = 3;
+/// Schema history, each step additive and data-preserving:
+///
+/// * **v1** — `books`, `shelf_entries`, `profiles`, `settings`.
+/// * **v2** — Google Books metadata columns on `books`; `total_pages` nullable.
+/// * **v3** — `reading_sessions` (Phase 4A).
+/// * **v4** — `reading_goals`, `book_notes`, `bookmarks`, `book_quotes`,
+///   `book_reviews`: the goals, and the per-book reader content (notes,
+///   bookmarks, quotes, ratings).
+///
+/// Every step after v1 only *adds* tables and indexes. No table is dropped or
+/// rebuilt, so upgrading never resets user data.
+const int shelfSchemaVersion = 4;
 
 const _booksTableV2 = '''
   CREATE TABLE books (
@@ -60,7 +67,7 @@ void migrateShelfDatabase(Database db) {
   // SQLite keeps foreign keys OFF by default and the pragma is per
   // connection, not stored in the file — so it has to be re-issued on every
   // open, including when the schema is already current. Without it the
-  // `ON DELETE CASCADE` on `shelf_entries` and `reading_sessions` is inert
+  // `ON DELETE CASCADE` on `shelf_entries` and every per-book table is inert
   // and deleting a book can leave orphaned rows behind.
   db.execute('PRAGMA foreign_keys = ON');
 
@@ -72,11 +79,11 @@ void migrateShelfDatabase(Database db) {
   } else if (version == 1) {
     _migrateV1ToV2(db);
   }
-  if (_userVersion(db) < 3) {
-    // V3 is additive-only: the sessions table can be created on top of
-    // any older schema without touching existing rows.
-    _migrateV2ToV3(db);
-  }
+  // The remaining steps are all additive, so they run in sequence and each is
+  // guarded on the schema actually being behind. Fresh databases have already
+  // created the current tables, in which case these are no-ops.
+  if (_userVersion(db) < 3) _migrateV2ToV3(db);
+  if (_userVersion(db) < 4) _migrateV3ToV4(db);
   db.execute('PRAGMA user_version = $shelfSchemaVersion');
 }
 
@@ -111,6 +118,106 @@ const _readingSessionsIndexes = [
   'CREATE INDEX IF NOT EXISTS idx_reading_sessions_started_at ON reading_sessions(started_at)',
 ];
 
+/// Reading goals. One row per (type, period) — enforced by the unique index
+/// rather than by application code, so a duplicate can not be written even by
+/// a future caller or a hand-edited import.
+///
+/// `month` is NULL for a yearly goal and 1..12 for a monthly one; that
+/// invariant is enforced by the domain constructor, and the unique index
+/// treats NULLs as distinct (which is what lets exactly one yearly goal per
+/// year exist).
+const _readingGoalsTable = '''
+    CREATE TABLE IF NOT EXISTS reading_goals (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      target INTEGER NOT NULL CHECK (target >= 1),
+      period_year INTEGER NOT NULL,
+      period_month INTEGER,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK ((period_month IS NULL) = (type = 'booksPerYear'))
+    )''';
+
+const _readingGoalsIndexes = [
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_reading_goals_slot '
+      'ON reading_goals(type, period_year, period_month)',
+];
+
+/// Reader notes. `page` is NULL for a book-level note.
+const _bookNotesTable = '''
+    CREATE TABLE IF NOT EXISTS book_notes (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      page INTEGER,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )''';
+
+const _bookNotesIndexes = [
+  'CREATE INDEX IF NOT EXISTS idx_book_notes_book_id ON book_notes(book_id)',
+];
+
+/// Page bookmarks. The UNIQUE (book_id, page) constraint is the duplicate
+/// rule: one bookmark per page per book, enforced by storage rather than by
+/// hoping every caller checks first.
+const _bookmarksTable = '''
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      page INTEGER NOT NULL CHECK (page >= 0),
+      label TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE (book_id, page)
+    )''';
+
+const _bookmarksIndexes = [
+  'CREATE INDEX IF NOT EXISTS idx_bookmarks_book_id ON bookmarks(book_id)',
+];
+
+/// Quotes the reader saved by hand. Never extracted from any book text.
+const _bookQuotesTable = '''
+    CREATE TABLE IF NOT EXISTS book_quotes (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      page INTEGER,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )''';
+
+const _bookQuotesIndexes = [
+  'CREATE INDEX IF NOT EXISTS idx_book_quotes_book_id ON book_quotes(book_id)',
+];
+
+/// The reader's private rating/review. `book_id` is the primary key, so one
+/// rating per book is a storage invariant rather than a convention.
+const _bookReviewsTable = '''
+    CREATE TABLE IF NOT EXISTS book_reviews (
+      book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+      review TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )''';
+
+/// Every table added at v4, with its indexes.
+///
+/// Shared by [_createFresh] and [_migrateV3ToV4] so a fresh install and a
+/// migrated one can never drift apart — the same reason
+/// [_readingSessionsTable] is shared by v3.
+const _v4Objects = <String>[
+  _readingGoalsTable,
+  ..._readingGoalsIndexes,
+  _bookNotesTable,
+  ..._bookNotesIndexes,
+  _bookmarksTable,
+  ..._bookmarksIndexes,
+  _bookQuotesTable,
+  ..._bookQuotesIndexes,
+  _bookReviewsTable,
+];
+
 /// Creates the full current schema for a brand-new database.
 void _createFresh(Database db) {
   db.execute(_booksTableV2);
@@ -136,6 +243,9 @@ void _createFresh(Database db) {
   for (final index in _readingSessionsIndexes) {
     db.execute(index);
   }
+  for (final object in _v4Objects) {
+    db.execute(object);
+  }
 }
 
 /// V2 -> V3: add the `reading_sessions` table, preserving all existing rows.
@@ -147,6 +257,17 @@ void _migrateV2ToV3(Database db) {
   db.execute(_readingSessionsTable);
   for (final index in _readingSessionsIndexes) {
     db.execute(index);
+  }
+}
+
+/// V3 -> V4: add goals and per-book reader content, preserving all existing rows.
+///
+/// Purely additive — new tables and indexes only, all `IF NOT EXISTS`. The four
+/// per-book tables reference `books(id)` and cascade, so they cost no existing
+/// rows anything and can be created in any order.
+void _migrateV3ToV4(Database db) {
+  for (final object in _v4Objects) {
+    db.execute(object);
   }
 }
 

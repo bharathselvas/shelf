@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../session_display.dart';
 
@@ -31,6 +31,7 @@ class SessionHistoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     if (sessions.isEmpty) return const SizedBox.shrink();
 
     // Group consecutive sessions by calendar day, preserving the newest-first
@@ -50,7 +51,10 @@ class SessionHistoryList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final day in groups.keys) ...[
-          Text(day.toUpperCase(), style: AppTextStyles.sectionHeader),
+          Text(
+            day.toUpperCase(),
+            style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+          ),
           const SizedBox(height: AppSpacing.sm),
           for (final session in groups[day]!)
             _SessionRow(session: session, showBook: showBook),
@@ -69,6 +73,7 @@ class _SessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final shelf = ShelfScope.of(context);
     final book = shelf.bookById(session.bookId);
 
@@ -87,6 +92,7 @@ class _SessionRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.bodyLarge.copyWith(
+                      color: c.ink,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -97,16 +103,14 @@ class _SessionRow extends StatelessWidget {
                   // length at all.
                   'Pages ${formatSessionPageRange(session.startPage, session.endPage)}',
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
+                    color: c.inkSecondary,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   '${formatSessionPages(session.pagesRead)} · '
                   '${formatSessionDuration(session.duration)}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textTertiary,
-                  ),
+                  style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
                 ),
               ],
             ),
@@ -126,22 +130,21 @@ class EmptyReadingHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
       child: Column(
         children: [
-          const Icon(
+          Icon(
             Icons.history_rounded,
             size: 40,
-            color: AppColors.textTertiary,
+            color: c.inkTertiary,
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
           ),
         ],
       ),

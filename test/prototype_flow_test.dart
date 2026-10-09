@@ -66,7 +66,7 @@ Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
 
 void main() {
   group('SearchSheet -> Add to Shelf', () {
-    testWidgets('offers Add to Shelf, then Added, and updates the shelf', (
+    testWidgets('offers Add to Shelf, then On shelf, and updates the shelf', (
       tester,
     ) async {
       final state = freshState();
@@ -77,9 +77,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      // Before adding: the action is offered, not "Added".
+      // Before adding: the action is offered, not the already-added indicator.
       expect(find.text('Add to Shelf'), findsWidgets);
-      expect(find.text('Added'), findsNothing);
+      expect(find.text('On shelf'), findsNothing);
 
       await tester.tap(find.text('Add to Shelf').first);
       await tester.pumpAndSettle();
@@ -88,7 +88,7 @@ void main() {
       expect(state.bookCount, 1);
       expect(state.wantToReadBooks.length, 1);
       expect(state.bookById('book-001')!.status, ReadingStatus.wantToRead);
-      expect(find.text('Added'), findsWidgets);
+      expect(find.text('On shelf'), findsWidgets);
     });
 
     testWidgets('does not add the same book twice', (tester) async {
@@ -104,8 +104,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.bookCount, 1);
 
-      // The row now shows "Added" and tapping it is a no-op.
-      await tester.tap(find.text('Added').first, warnIfMissed: false);
+      // The row now shows "On shelf" and tapping it is a no-op.
+      await tester.tap(find.text('On shelf').first, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(state.bookCount, 1);
     });
@@ -420,10 +420,10 @@ void main() {
 
       expect(state.appearance, AppAppearance.dark);
 
-      await tester.tap(find.text('Dynamic'));
+      await tester.tap(find.text('System'));
       await tester.pumpAndSettle();
 
-      expect(state.appearance, AppAppearance.dynamic);
+      expect(state.appearance, AppAppearance.system);
       expect(state.appearance.themeMode, ThemeMode.system);
     });
 

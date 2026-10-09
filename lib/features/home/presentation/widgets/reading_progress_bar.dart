@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 
 /// Progress bar with label — used on home screen.
 /// Matches Figma: thin line bar with purple fill, small text label below.
@@ -16,6 +16,7 @@ class ReadingProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return Column(
       children: [
         ClipRRect(
@@ -23,17 +24,14 @@ class ReadingProgressBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress.clamp(0.0, 1.0),
             minHeight: 4,
-            backgroundColor: AppColors.progressTrack,
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(AppColors.progressBar),
+            backgroundColor: c.track,
+            valueColor: AlwaysStoppedAnimation<Color>(c.primary),
           ),
         ),
         const SizedBox(height: 8),
         Text(
           label,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
+          style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
         ),
       ],
     );
