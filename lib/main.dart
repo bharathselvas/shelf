@@ -20,8 +20,10 @@ import 'app/state/auth_state.dart';
 import 'app/state/shelf_state.dart';
 import 'core/config/supabase_backend.dart';
 import 'core/config/supabase_config.dart';
+import 'data/local/local_book_content_repositories.dart';
 import 'data/local/local_database.dart';
 import 'data/local/local_profile_repository.dart';
+import 'data/local/local_reading_goal_repository.dart';
 import 'data/local/local_reading_session_repository.dart';
 import 'data/local/local_settings_repository.dart';
 import 'data/local/local_shelf_repository.dart';
@@ -118,6 +120,14 @@ Future<ShelfState> _buildLocalState() async {
     // Reading sessions live in the same SQLite file as everything else, so
     // history is durable and works with the radio off.
     sessionRepository: LocalReadingSessionRepository(db),
+    // Goals and the reader's own per-book content — notes, bookmarks, quotes
+    // and ratings — are stored locally too. ShelfState validates that these are
+    // supplied together, so a backend gets the whole set or none of it.
+    goalRepository: LocalReadingGoalRepository(db),
+    noteRepository: LocalBookNoteRepository(db),
+    bookmarkRepository: LocalBookmarkRepository(db),
+    quoteRepository: LocalBookQuoteRepository(db),
+    reviewRepository: LocalBookReviewRepository(db),
   );
 }
 

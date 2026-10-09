@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
@@ -10,6 +11,7 @@ import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../../../session/presentation/widgets/reading_session_panel.dart';
 import '../widgets/page_stepper_widget.dart';
 import '../widgets/reading_progress_bar.dart';
+import '../widgets/today_summary.dart';
 
 /// Home shows the book currently being read, straight from the shared state.
 ///
@@ -25,9 +27,29 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: book == null
-            ? const _NoCurrentBook()
-            : _Reading(book: book),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Today's figures and the current streak lead the screen, so the
+              // state of the reading habit is visible before the details of one
+              // book.
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.screenPadding,
+                  AppSpacing.lg,
+                  AppSpacing.screenPadding,
+                  0,
+                ),
+                child: TodaySummary(),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              book == null
+                  ? const _NoCurrentBook()
+                  : _Reading(book: book),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -93,125 +115,117 @@ class _ReadingState extends State<_Reading> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final book = widget.book;
     final saved = book.currentPage;
     final preview = _page;
 
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          const SizedBox(height: AppSpacing.xl),
+    return Column(
+      children: [
+        const SizedBox(height: AppSpacing.xl),
 
-          // Book cover — single shared widget so Home, Shelf grid and
-          // Detail all render the same aspect ratio, radius and fallback.
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenPadding,
+        // Book cover — single shared widget so Home, Shelf grid and Detail all
+        // render the same aspect ratio, radius and fallback.
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenPadding,
+          ),
+          child: InkWell(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => BookDetailScreen(book: book)),
             ),
-            child: InkWell(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => BookDetailScreen(book: book),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            child: BookCoverWidget(book: book.book, borderRadius: AppRadii.md),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+
+        // Title and author
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenPadding,
+          ),
+          child: Column(
+            children: [
+              Text(
+                book.title,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                book.author,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              ReadingProgressBar(
+                progress: book.progressPercent,
+                label: book.progressLabel,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              // Page stepper — stages a page, committed by "Log Progress"
+              PageStepperWidget(
+                label: 'Ended on page',
+                currentPage: preview,
+                onDecrement: () => _step(-1),
+                onIncrement: () => _step(1),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _logProgress,
+                  child: Text(
+                    'Log Progress',
+                    style: AppTextStyles.headlineSmall.copyWith(
+                      color: c.onPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              child: BookCoverWidget(book: book.book, borderRadius: AppRadii.md),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
 
-          // Title and author
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenPadding,
-            ),
-            child: Column(
-              children: [
+              // Marks the unlogged page as saved progress.
+              if (_hasUnloggedChange) ...[
+                const SizedBox(height: AppSpacing.sm),
                 Text(
-                  book.title,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.headlineLarge,
+                  'Unsaved — page $preview, still saved at $saved',
+                  style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  book.author,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.bodyMedium,
-                ),
-                const SizedBox(height: AppSpacing.lg),
-
-                // Saved progress
-                ReadingProgressBar(
-                  progress: book.progressPercent,
-                  label: book.progressLabel,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Page stepper — stages a page, committed by "Log Progress"
-                PageStepperWidget(
-                  label: 'Ended on page',
-                  currentPage: preview,
-                  onDecrement: () => _step(-1),
-                  onIncrement: () => _step(1),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                // Log Progress
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _logProgress,
-                    child: Text(
-                      'Log Progress',
-                      style: AppTextStyles.headlineSmall.copyWith(
-                        color: AppColors.textOnPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Marks the unlogged page as saved progress.
-                if (_hasUnloggedChange) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'Unsaved — page $preview, still saved at $saved',
-                    style: AppTextStyles.caption,
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.md),
-
-                // Reading session control — turns the page steps above into
-                // real, recorded history.
-                ReadingSessionPanel(bookId: book.id),
-                const SizedBox(height: AppSpacing.lg),
-
-                // Secondary route to the detail screen
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => BookDetailScreen(book: book),
-                      ),
-                    ),
-                    child: Text(
-                      'Book Details',
-                      style: AppTextStyles.headlineSmall.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xxxl),
               ],
-            ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Reading session control — turns the page steps above into real,
+              // recorded history.
+              ReadingSessionPanel(bookId: book.id),
+              const SizedBox(height: AppSpacing.lg),
+
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => BookDetailScreen(book: book)),
+                  ),
+                  child: Text(
+                    'Book Details',
+                    style: AppTextStyles.headlineSmall.copyWith(
+                      color: c.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxxl),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
