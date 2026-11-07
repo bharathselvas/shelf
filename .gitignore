@@ -54,8 +54,8 @@ android/key.properties
 **/*.jks
 **/*.keystore
 
-# Local Supabase configuration — NEVER commit real credentials.
-# Copy dart-define.example.json to dart-define.json and fill it in locally.
+# Optional local Dart defines, including a Google Books API key.
+# Never commit private credentials or local environment files.
 dart-define.json
 .env
 .env.*

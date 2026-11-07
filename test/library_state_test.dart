@@ -3,8 +3,6 @@ import 'package:shelf/app/state/book_content.dart';
 import 'package:shelf/app/state/shelf_state.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_goal.dart';
-import 'package:shelf/domain/models/reading_insights.dart';
-import 'package:shelf/domain/models/reading_session.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/domain/services/reading_analytics_builder.dart';
@@ -382,7 +380,9 @@ void main() {
       expect(allTime.summary.sessionCount, 2);
 
       final year = await state.analytics(AnalyticsPeriod.year);
-      expect(year.summary.pagesRead, 25);
+      // The August session is inside the 2026 calendar year, so This Year
+      // counts it too — unlike This Month, which only takes October.
+      expect(year.summary.pagesRead, 125);
     });
 
     test('an edited session moves the analytics immediately', () async {
@@ -441,11 +441,13 @@ void main() {
         _entry('b1', status: ReadingStatus.finished),
         _entry('b2'),
       ]);
-      // Ten sessions, all on Mondays.
+      // Ten sessions, every one on a Monday, walking back weekly from the
+      // Monday before the mocked "today" (8 Oct 2026, a Thursday). Seeding
+      // days after the clock would make all-time legitimately drop them.
       for (var i = 0; i < 10; i++) {
         await session(
           i.isEven ? 'b1' : 'b2',
-          DateTime(2026, 10, 5 + i, 9 + (i % 3)),
+          DateTime(2026, 10, 5 - 7 * i, 9 + (i % 3)),
           minutes: 30,
           pages: 15,
         );
@@ -453,13 +455,16 @@ void main() {
 
       final insights = await state.insights();
       final ids = insights.map((i) => i.id).toSet();
-      expect(ids, contains('current_streak'));
+      // The last session is over a month before "today", so the consecutive-day
+      // current streak is gone; the run is remembered as the longest.
+      expect(ids, contains('longest_streak'));
+      expect(ids, isNot(contains('current_streak')));
       expect(ids, contains('avg_session'));
       expect(ids, contains('active_weekday'));
 
       final weekday = insights.firstWhere((i) => i.id == 'active_weekday');
       expect(weekday.value, 'Monday');
-      expect(weekday.sampleSize, insights.length >= 0 ? 10 : 0);
+      expect(weekday.sampleSize, 10);
     });
 
     test('no insights at all with no sessions', () async {

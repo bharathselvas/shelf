@@ -61,7 +61,9 @@ class _TodaySummaryState extends State<TodaySummary> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (hasActive) ...[
-          _ActiveBanner(bookTitle: shelf.bookById(shelf.activeSession!.bookId)?.title),
+          _ActiveBanner(
+            bookTitle: shelf.bookById(shelf.activeSession!.bookId)?.title,
+          ),
           const SizedBox(height: AppSpacing.md),
         ],
         FutureBuilder<_TodayData>(
@@ -69,29 +71,45 @@ class _TodaySummaryState extends State<TodaySummary> {
           future: _data,
           builder: (context, snapshot) {
             final data = snapshot.data;
+            // Loading, failed and genuinely-zero are three different states and
+            // must not look alike. "0 pages · 0 days" for a database that was
+            // never read is the exact false claim this whole app avoids.
+            final failed = snapshot.hasError && data == null;
             final streak = data?.streak ?? ReadingStreak.empty;
+            final known = data != null && !failed;
             return Row(
               children: [
                 Expanded(
                   child: _Tile(
                     label: 'TODAY',
-                    value: data == null ? '…' : '${data.pagesRead}',
+                    value: known ? '${data.pagesRead}' : '…',
                     unit: 'pages',
-                    caption: data == null
+                    caption: failed
+                        ? 'Could not read'
+                        : !known
                         ? null
                         : '${data.sessionCount} '
                               '${data.sessionCount == 1 ? 'session' : 'sessions'}'
                               '${data.minutesRead > 0 ? ' · ${_minutes(data.minutesRead)}' : ''}',
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                Container(
+                  width: 1,
+                  height: 40,
+                  margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  color: context.c.divider,
+                ),
                 Expanded(
                   child: _Tile(
                     label: 'STREAK',
-                    value: '${streak.current}',
+                    value: known ? '${streak.current}' : '…',
                     unit: streak.current == 1 ? 'day' : 'days',
-                    highlight: streak.hasStreak,
-                    caption: streak.isAtRisk
+                    highlight: known && streak.hasStreak,
+                    caption: failed
+                        ? 'Could not read'
+                        : !known
+                        ? null
+                        : streak.isAtRisk
                         ? 'Read today to keep it'
                         : streak.longest > 0
                         ? 'Best: ${streak.longest}'
@@ -188,54 +206,48 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: c.card,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(AppRadii.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: c.inkTertiary,
-              fontSize: 10,
+    return Semantics(
+      container: true,
+      label: '$label: $value $unit${caption == null ? '' : ', $caption'}',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: AppTextStyles.labelSmall.copyWith(
+                color: c.inkTertiary,
+                fontSize: 10,
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              children: [
+                Text(
                   value,
                   style: AppTextStyles.headlineMedium.copyWith(
                     color: highlight ? c.success : c.ink,
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
+                Text(
+                  unit,
+                  style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+                ),
+              ],
+            ),
+            if (caption != null) ...[
+              const SizedBox(height: AppSpacing.xs),
               Text(
-                unit,
-                style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+                caption!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
               ),
             ],
-          ),
-          if (caption != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              caption!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }

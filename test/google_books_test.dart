@@ -72,13 +72,24 @@ const String _searchFixture = '''
 }
 ''';
 
+/// Keeps the hermetic suite fast without changing how *many* attempts run.
+///
+/// The repository's production default is two retries (`length == 2` → three
+/// attempts). Collapsing this to a single zero-delay entry would silently make
+/// these tests prove less than production does, so the length is mirrored and
+/// asserted by 'the production default still allows two retries' below.
+const _noBackoff = <Duration>[Duration.zero, Duration.zero];
+
 void main() {
   setUpAll(ensureSqliteForTests);
 
   group('mapping', () {
     test('maps a full Google Books volume to a Book', () async {
       final repo = GoogleBooksBookRepository(
-        httpClient: _FakeClient((_) async => http.Response(_searchFixture, 200)),
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient(
+          (_) async => http.Response(_searchFixture, 200),
+        ),
       );
       final books = await repo.searchBooks('data systems');
       expect(books.length, 2);
@@ -104,25 +115,32 @@ void main() {
       expect(b.buyLink, contains('buy1'));
     });
 
-    test('missing optional metadata stays null/empty, never invented', () async {
-      final repo = GoogleBooksBookRepository(
-        httpClient: _FakeClient((_) async => http.Response(_searchFixture, 200)),
-      );
-      final books = await repo.searchBooks('clean');
-      final b = books[1];
-      expect(b.totalPages, isNull);
-      expect(b.coverUrl, '');
-      expect(b.synopsis, isNotNull);
-      expect(b.publisher, isNull);
-      expect(b.isbn13, isNull);
-      expect(b.saleability, isNull);
-      expect(b.listPrice, isNull);
-      expect(b.buyLink, isNull);
-    });
+    test(
+      'missing optional metadata stays null/empty, never invented',
+      () async {
+        final repo = GoogleBooksBookRepository(
+          retryBackoff: _noBackoff,
+          httpClient: _FakeClient(
+            (_) async => http.Response(_searchFixture, 200),
+          ),
+        );
+        final books = await repo.searchBooks('clean');
+        final b = books[1];
+        expect(b.totalPages, isNull);
+        expect(b.coverUrl, '');
+        expect(b.synopsis, isNotNull);
+        expect(b.publisher, isNull);
+        expect(b.isbn13, isNull);
+        expect(b.saleability, isNull);
+        expect(b.listPrice, isNull);
+        expect(b.buyLink, isNull);
+      },
+    );
 
     test('author fallback, no albums, and https cover normalization', () async {
       const fixture = '{"items": [{"id":"x","volumeInfo":{"title":"T"}}]}';
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response(fixture, 200)),
       );
       final books = await repo.searchBooks('t');
@@ -136,6 +154,7 @@ void main() {
     test('empty query returns empty without a request', () async {
       var called = false;
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async {
           called = true;
           return http.Response('{}', 200);
@@ -147,6 +166,7 @@ void main() {
 
     test('HTTP 500 maps to apiFailure', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response('err', 500)),
       );
       expect(
@@ -163,6 +183,7 @@ void main() {
 
     test('malformed JSON maps to malformed', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response('not json', 200)),
       );
       expect(
@@ -179,6 +200,7 @@ void main() {
 
     test('client exception maps to network', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async {
           throw http.ClientException('failed');
         }),
@@ -197,6 +219,7 @@ void main() {
 
     test('timeout maps to timeout', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async {
           throw TimeoutException('slow');
         }),
@@ -216,6 +239,7 @@ void main() {
 
     test('missing items key yields empty list', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response('{}', 200)),
       );
       expect(await repo.searchBooks('q'), isEmpty);
@@ -224,8 +248,10 @@ void main() {
 
   group('getBook', () {
     test('maps a single volume', () async {
-      const fixture = '{"id":"vol-1","volumeInfo":{"title":"T","authors":["A"]}}';
+      const fixture =
+          '{"id":"vol-1","volumeInfo":{"title":"T","authors":["A"]}}';
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response(fixture, 200)),
       );
       final book = await repo.getBook('vol-1');
@@ -235,9 +261,261 @@ void main() {
 
     test('404 maps to null (not found)', () async {
       final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
         httpClient: _FakeClient((_) async => http.Response('nf', 404)),
       );
       expect(await repo.getBook('nope'), isNull);
+    });
+
+    // Live API behaviour measured in test/google_books_live_test.dart: Google
+    // answers a malformed volume id with 503 `backendFailed`, not 404.
+    test(
+      '503 backendFailed for a malformed id maps to null, not a throw',
+      () async {
+        final repo = GoogleBooksBookRepository(
+          retryBackoff: _noBackoff,
+          httpClient: _FakeClient(
+            (_) async => http.Response(
+              '{"error":{"code":503,"errors":[{"reason":"backendFailed"}]}}',
+              503,
+            ),
+          ),
+        );
+        expect(await repo.getBook('a-b-c-d'), isNull);
+      },
+    );
+
+    test(
+      'a genuine 500 on getBook still raises, rather than vanishing',
+      () async {
+        // The 503 tolerance must not swallow real server faults.
+        final repo = GoogleBooksBookRepository(
+          retryBackoff: _noBackoff,
+          httpClient: _FakeClient((_) async => http.Response('boom', 500)),
+        );
+        await expectLater(
+          repo.getBook('vol-1'),
+          throwsA(
+            isA<GoogleBooksException>().having(
+              (e) => e.kind,
+              'kind',
+              GoogleBooksErrorKind.apiFailure,
+            ),
+          ),
+        );
+      },
+    );
+  });
+
+  group('503 handling is scoped, not global', () {
+    test('a 503 on the search endpoint is still a reported outage', () async {
+      // "No results" would be a lie during an outage, so search must not
+      // swallow the failure the way getBook swallows a bad id.
+      final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async => http.Response('', 503)),
+      );
+      await expectLater(
+        repo.searchBooks('atomic habits'),
+        throwsA(
+          isA<GoogleBooksException>().having(
+            (e) => e.kind,
+            'kind',
+            GoogleBooksErrorKind.apiFailure,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('transient upstream failures are retried', () {
+    test('the production default still allows two retries', () {
+      // Guards the count against drift: the rest of this group assumes the
+      // shipped default is three attempts in total.
+      expect(GoogleBooksBookRepository().retryBackoff.length, 2);
+    });
+
+    // Motivated by measurement, not theory: ~50% of live `volumes?q=` searches
+    // returned 503 backendFailed at one request every 1.5s. A search box with no
+    // retry therefore failed about half the time on a healthy connection.
+    test('search succeeds when a transient 503 clears on retry', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        apiKey: 'test-key',
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          if (calls < 3) return http.Response('', 503);
+          return http.Response(_searchFixture, 200);
+        }),
+      );
+
+      final results = await repo.searchBooks('atomic habits');
+
+      expect(results, isNotEmpty);
+      expect(calls, 3, reason: 'two retries should cover two 503s');
+    });
+
+    test(
+      'gives up after exhausting the backoff and reports the outage',
+      () async {
+        var calls = 0;
+        final repo = GoogleBooksBookRepository(
+          apiKey: 'test-key',
+          retryBackoff: _noBackoff,
+          httpClient: _FakeClient((_) async {
+            calls++;
+            return http.Response('', 503);
+          }),
+        );
+
+        await expectLater(
+          repo.searchBooks('atomic habits'),
+          throwsA(
+            isA<GoogleBooksException>()
+                .having((e) => e.kind, 'kind', GoogleBooksErrorKind.apiFailure)
+                .having((e) => e.statusCode, 'statusCode', 503),
+          ),
+        );
+        expect(calls, 3, reason: 'one attempt plus two retries');
+      },
+    );
+
+    test('429 quota rejection is retried, since backoff is the fix', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        apiKey: 'test-key',
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          if (calls == 1) return http.Response('', 429);
+          return http.Response(_searchFixture, 200);
+        }),
+      );
+
+      expect(await repo.searchBooks('dune'), isNotEmpty);
+      expect(calls, 2);
+    });
+
+    test('daily quota failure is reported without retry', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        apiKey: 'test-key',
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          return http.Response(
+            '{"error":{"code":429,"errors":[{"reason":"rateLimitExceeded"}],'
+            '"details":[{"metadata":{"quota_unit":"1/d/{project}",'
+            '"quota_limit":"defaultPerDayPerProject"}}]}}',
+            403,
+          );
+        }),
+      );
+
+      await expectLater(
+        repo.searchBooks('dune'),
+        throwsA(
+          isA<GoogleBooksException>().having(
+            (e) => e.kind,
+            'kind',
+            GoogleBooksErrorKind.quotaExceeded,
+          ),
+        ),
+      );
+      expect(calls, 1, reason: 'daily quota exhaustion is not transient');
+    });
+
+    test('keyless 429 explains that an API key is required', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          return http.Response('{"error":{"code":429}}', 429);
+        }),
+      );
+
+      await expectLater(
+        repo.searchBooks('dune'),
+        throwsA(
+          isA<GoogleBooksException>().having(
+            (e) => e.kind,
+            'kind',
+            GoogleBooksErrorKind.apiKeyRequired,
+          ),
+        ),
+      );
+      expect(calls, 1);
+    });
+
+    test('403 API configuration failure is reported clearly', () async {
+      final repo = GoogleBooksBookRepository(
+        apiKey: 'test-key',
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async => http.Response('{}', 403)),
+      );
+
+      await expectLater(
+        repo.searchBooks('dune'),
+        throwsA(
+          isA<GoogleBooksException>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                GoogleBooksErrorKind.apiKeyRequired,
+              )
+              .having((e) => e.statusCode, 'statusCode', 403),
+        ),
+      );
+    });
+
+    test('a 404 is not retried, because the answer will not change', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          return http.Response('{"error":{"code":404}}', 404);
+        }),
+      );
+
+      expect(await repo.getBook('ZZZZZZZZZZZZ'), isNull);
+      expect(calls, 1, reason: 'retrying a 404 only delays the honest answer');
+    });
+
+    test('a dropped connection is retried', () async {
+      var calls = 0;
+      final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((_) async {
+          calls++;
+          if (calls == 1) throw http.ClientException('connection reset');
+          return http.Response(_searchFixture, 200);
+        }),
+      );
+
+      expect(await repo.searchBooks('clean code'), isNotEmpty);
+      expect(calls, 2);
+    });
+
+    test('the api key is sent on every retry attempt', () async {
+      final keys = <String?>[];
+      final repo = GoogleBooksBookRepository(
+        apiKey: 'test-key',
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient((uri) async {
+          keys.add(uri.queryParameters['key']);
+          if (keys.length < 2) return http.Response('', 503);
+          return http.Response(_searchFixture, 200);
+        }),
+      );
+
+      await repo.searchBooks('dune');
+      expect(keys, [
+        'test-key',
+        'test-key',
+      ], reason: 'a retry must not silently drop credentials');
     });
   });
 
@@ -246,7 +524,10 @@ void main() {
       final db = openInMemoryShelfDatabase();
       addTearDown(db.dispose);
       final repo = GoogleBooksBookRepository(
-        httpClient: _FakeClient((_) async => http.Response(_searchFixture, 200)),
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient(
+          (_) async => http.Response(_searchFixture, 200),
+        ),
       );
       final books = await repo.searchBooks('data');
       final shelf = LocalShelfRepository(db);
@@ -269,7 +550,10 @@ void main() {
       final db = openInMemoryShelfDatabase();
       addTearDown(db.dispose);
       final repo = GoogleBooksBookRepository(
-        httpClient: _FakeClient((_) async => http.Response(_searchFixture, 200)),
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient(
+          (_) async => http.Response(_searchFixture, 200),
+        ),
       );
       final books = await repo.searchBooks('data');
       final shelf = LocalShelfRepository(db);

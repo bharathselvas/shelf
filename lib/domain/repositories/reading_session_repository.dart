@@ -73,6 +73,14 @@ abstract class ReadingSessionRepository {
     required DateTime from,
     required DateTime to,
   });
+
+  /// Whole-library totals: sessions, pages, reading time and distinct books.
+  ///
+  /// A `COUNT`/`SUM` over the table, so the number is the real total at any
+  /// history size. Screens that would otherwise count a truncated result list
+  /// use this instead, which is what keeps a capped list from being presented
+  /// as a total.
+  Future<SessionTotals> allTimeTotals();
 }
 
 /// Streak derivation, shared by every backend.

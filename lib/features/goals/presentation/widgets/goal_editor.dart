@@ -22,8 +22,15 @@ class GoalEditorSheet extends StatefulWidget {
 
   /// Called with the chosen type and target. The period comes from the sheet's
   /// own period selection.
-  final Future<void> Function(ReadingGoalType type, int target, int year, int? month)
-      onSubmit;
+  ///
+  /// Returns `null` on success or a reader-facing reason on refusal, so the
+  /// sheet can show what went wrong instead of silently doing nothing.
+  final Future<String?> Function(
+    ReadingGoalType type,
+    int target,
+    int year,
+    int? month,
+  ) onSubmit;
 
   const GoalEditorSheet({
     super.key,
@@ -42,8 +49,12 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
   late int _year = widget.existing?.year ?? widget.nowLocal.year;
   late int? _month = widget.existing?.month ?? widget.nowLocal.month;
 
+  // A new goal opens blank rather than prefilled with "12": a target the reader
+  // did not choose sitting in the field invites a reflexive Save that commits
+  // somebody else's idea of an ambition. Editing an existing goal still shows
+  // its real target.
   late final TextEditingController _target = TextEditingController(
-    text: '${widget.existing?.target ?? 12}',
+    text: widget.existing == null ? '' : '${widget.existing!.target}',
   );
 
   bool _saving = false;
@@ -85,14 +96,25 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
       _saving = true;
       _error = null;
     });
-    await widget.onSubmit(
-      _type,
-      _targetValue!,
-      _year,
-      _type.isMonthly ? _month : null,
-    );
+    // As with the session editor, the caller hands back the reason for a
+    // refusal. Swallowing it made Save look broken: the sheet stopped
+    // spinning and nothing explained why the goal was not stored.
+    String? refusal;
+    try {
+      refusal = await widget.onSubmit(
+        _type,
+        _targetValue!,
+        _year,
+        _type.isMonthly ? _month : null,
+      );
+    } catch (_) {
+      refusal = 'That goal could not be saved. Please try again.';
+    }
     if (!mounted) return;
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      if (refusal != null) _error = refusal;
+    });
   }
 
   @override
@@ -301,16 +323,22 @@ class GoalProgressCard extends StatelessWidget {
               IconButton(
                 onPressed: onEdit,
                 iconSize: 18,
-                visualDensity: VisualDensity.compact,
                 tooltip: 'Edit ${goal.type.label.toLowerCase()} goal',
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
                 icon: const Icon(Icons.edit_outlined),
               ),
               IconButton(
                 onPressed: onDelete,
                 iconSize: 18,
-                visualDensity: VisualDensity.compact,
                 tooltip: 'Delete ${goal.type.label.toLowerCase()} goal',
                 color: c.danger,
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
                 icon: const Icon(Icons.delete_outline),
               ),
             ],

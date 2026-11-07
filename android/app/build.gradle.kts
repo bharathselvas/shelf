@@ -90,6 +90,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".phase2qa"
+        }
         release {
             // Intentionally NOT defaulted to the debug signing config. A release
             // build without proper credentials must fail loudly rather than

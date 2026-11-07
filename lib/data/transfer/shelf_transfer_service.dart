@@ -285,18 +285,24 @@ class ShelfTransferService {
       _db.execute('DELETE FROM book_reviews');
       _db.execute('DELETE FROM shelf_entries');
       _db.execute('DELETE FROM books');
-      _db.execute('DELETE FROM profiles');
       _db.execute('DELETE FROM settings');
 
-      _db.execute(
-        'INSERT INTO profiles (id, name, avatar_url, member_since) VALUES (?, ?, ?, ?)',
-        [
-          data.profile.id,
-          data.profile.name,
-          data.profile.avatarUrl,
-          data.profile.memberSince,
-        ],
-      );
+      // Only touched when the backup actually carries an identity. A file with
+      // no profile leaves the existing one in place rather than deleting it:
+      // "this backup does not mention your name" is not "you have no name".
+      final profile = data.profile;
+      if (profile != null) {
+        _db.execute('DELETE FROM profiles');
+        _db.execute(
+          'INSERT INTO profiles (id, name, avatar_url, member_since) VALUES (?, ?, ?, ?)',
+          [
+            profile.id,
+            profile.name,
+            profile.avatarUrl,
+            profile.memberSince,
+          ],
+        );
+      }
       for (final book in data.books) {
         _db.execute(
           'INSERT INTO books ($bookInsertColumns) '
@@ -501,10 +507,15 @@ class ShelfTransferService {
     return value;
   }
 
-  UserProfile _parseProfile(Object? value) {
-    if (value == null) {
-      throw const ShelfImportException('invalidField', 'Missing profile.');
-    }
+  /// The backup's identity, or `null` when the file simply has no profile.
+  ///
+  /// An absent profile is not an error: it means the export came from a
+  /// database with no profile row, and the honest reading is "there is nothing
+  /// here to restore". A *malformed* profile is still rejected — only absence
+  /// is tolerated, so a hand-edited file cannot silently blank out a reader's
+  /// name by omitting a field.
+  UserProfile? _parseProfile(Object? value) {
+    if (value == null) return null;
     final p = value as Map?;
     if (p == null) {
       throw const ShelfImportException('invalidField', 'Invalid profile.');

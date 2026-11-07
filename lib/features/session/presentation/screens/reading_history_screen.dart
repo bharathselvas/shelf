@@ -4,7 +4,10 @@ import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../domain/models/reading_activity.dart';
 import '../../../../domain/models/reading_session.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../session_display.dart';
 import '../widgets/session_editor_form.dart';
 import '../widgets/session_history_list.dart';
@@ -26,7 +29,16 @@ class ReadingHistoryScreen extends StatefulWidget {
 }
 
 class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
+  /// How many sessions the list itself renders. The *totals* come from a
+  /// separate aggregate query, so a long history is summarised honestly
+  /// instead of quietly becoming "the last 200".
+  static const _listLimit = 200;
+
   late Future<List<ReadingSession>> _history;
+
+  /// Real all-time totals, read alongside the list. `null` means the totals
+  /// could not be read — which must not be shown as a confident zero.
+  late Future<SessionTotals?> _totals;
 
   /// Bumped after any add/edit/delete so the list reloads. Simpler and more
   /// honest than trying to splice a future in: the repository is the source of
@@ -37,14 +49,19 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
   void initState() {
     super.initState();
     _history = _load();
+    _totals = _loadTotals();
   }
 
   Future<List<ReadingSession>> _load() =>
-      ShelfScope.read(context).recentHistory(limit: 200);
+      ShelfScope.read(context).recentHistory(limit: _listLimit);
+
+  Future<SessionTotals?> _loadTotals() =>
+      ShelfScope.read(context).readingTotals();
 
   void _reload() => setState(() {
     _revision++;
     _history = _load();
+    _totals = _loadTotals();
   });
 
   @override
@@ -105,45 +122,86 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return _HistoryError(
+                    return LoadFailure(
                       message: 'Your reading history could not be loaded.',
                       onRetry: _reload,
                     );
                   }
                   final sessions = snapshot.data ?? const <ReadingSession>[];
                   if (sessions.isEmpty) {
-                    return SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.screenPadding,
-                      ),
-                      child: EmptyReadingHistory(
-                        message: shelf.bookCount == 0
-                            ? 'Add a book, start reading, and your sessions '
-                                  'will appear here.'
-                            : 'No reading sessions yet. Start one from a book '
-                                  'you are reading, or add a past session.',
+                    return ShelfContentFrame(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.screenPadding,
+                        ),
+                        child: EmptyReadingHistory(
+                          message: shelf.bookCount == 0
+                              ? 'Add a book, start reading, and your sessions '
+                                    'will appear here.'
+                              : 'No reading sessions yet. Start one from a book '
+                                    'you are reading, or add a past session.',
+                        ),
                       ),
                     );
                   }
                   return RefreshIndicator(
-                    onRefresh: () async => _reload(),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenPadding,
-                        AppSpacing.xl,
-                        AppSpacing.screenPadding,
-                        AppSpacing.xxxl,
-                      ),
-                      children: [
-                        _HistorySummary(sessions: sessions),
-                        const SizedBox(height: AppSpacing.xl),
-                        SessionHistoryList(
-                          sessions: sessions,
-                          showBook: true,
-                          onEdit: _openEditSheet,
-                          onDelete: _confirmDelete,
+                    // Awaited so the spinner stays up until the query has
+                    // actually resolved; `async => _reload()` returns void and
+                    // dismisses immediately.
+                    onRefresh: () async {
+                      _reload();
+                      await Future<void>.delayed(
+                        const Duration(milliseconds: 300),
+                      );
+                    },
+                    child: ShelfContentFrame(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.screenPadding,
+                          AppSpacing.xl,
+                          AppSpacing.screenPadding,
+                          AppSpacing.xxxl,
                         ),
-                      ],
+                        children: [
+                          FutureBuilder<SessionTotals?>(
+                            future: _totals,
+                            builder: (context, totalsSnapshot) {
+                              final totals = totalsSnapshot.data;
+                              return _HistorySummary(
+                                totals: totals,
+                                failed:
+                                    totalsSnapshot.connectionState ==
+                                        ConnectionState.done &&
+                                    totals == null,
+                                listedSessions: sessions.length,
+                                hasMore:
+                                    (totals?.sessionCount ?? sessions.length) >
+                                    _listLimit,
+                              );
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          SessionHistoryList(
+                            sessions: sessions,
+                            showBook: true,
+                            onEdit: _openEditSheet,
+                            onDelete: _confirmDelete,
+                          ),
+                          if (sessions.length >= _listLimit)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.lg,
+                              ),
+                              child: Text(
+                                'Showing the most recent $_listLimit sessions.',
+                                textAlign: TextAlign.center,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: c.inkTertiary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -171,28 +229,35 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: SessionEditorForm(
-          books: _bookChoices,
-          nowLocal: ShelfScope.read(context).nowLocal,
-          onSubmit: ({
-            required bookId,
-            required startTime,
-            required endTime,
-            required startPage,
-            required endPage,
-          }) async {
-            final shelf = ShelfScope.read(context);
-            final ok = await shelf.addSession(
-              bookId: bookId,
-              startTime: startTime,
-              endTime: endTime,
-              startPage: startPage,
-              endPage: endPage,
-            );
-            if (!ok) return;
-            if (!mounted) return;
-            Navigator.pop(context, true);
-          },
+        // The form's own column overflows a short screen once the keyboard
+        // claims ~300dp; SafeArea keeps it clear of the home indicator too.
+        child: SafeArea(
+          top: false,
+          child: SessionEditorForm(
+            books: _bookChoices,
+            nowLocal: ShelfScope.read(context).nowLocal,
+            onSubmit:
+                ({
+                  required bookId,
+                  required startTime,
+                  required endTime,
+                  required startPage,
+                  required endPage,
+                }) async {
+                  final shelf = ShelfScope.read(context);
+                  final ok = await shelf.addSession(
+                    bookId: bookId,
+                    startTime: startTime,
+                    endTime: endTime,
+                    startPage: startPage,
+                    endPage: endPage,
+                  );
+                  if (!ok) return shelf.lastFailureMessage;
+                  if (!mounted) return null;
+                  Navigator.pop(context, true);
+                  return null;
+                },
+          ),
         ),
       ),
     );
@@ -207,29 +272,36 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: SessionEditorForm(
-          session: session,
-          books: _bookChoices,
-          nowLocal: ShelfScope.read(context).nowLocal,
-          onSubmit: ({
-            required startTime,
-            required endTime,
-            required startPage,
-            required endPage,
-            required bookId,
-          }) async {
-            final shelf = ShelfScope.read(context);
-            final ok = await shelf.updateSession(
-              id: session.id,
-              startTime: startTime,
-              endTime: endTime,
-              startPage: startPage,
-              endPage: endPage,
-            );
-            if (!ok) return;
-            if (!mounted) return;
-            Navigator.pop(context, true);
-          },
+        // The form's own column overflows a short screen once the keyboard
+        // claims ~300dp; SafeArea keeps it clear of the home indicator too.
+        child: SafeArea(
+          top: false,
+          child: SessionEditorForm(
+            session: session,
+            books: _bookChoices,
+            nowLocal: ShelfScope.read(context).nowLocal,
+            onSubmit:
+                ({
+                  required startTime,
+                  required endTime,
+                  required startPage,
+                  required endPage,
+                  required bookId,
+                }) async {
+                  final shelf = ShelfScope.read(context);
+                  final ok = await shelf.updateSession(
+                    id: session.id,
+                    startTime: startTime,
+                    endTime: endTime,
+                    startPage: startPage,
+                    endPage: endPage,
+                  );
+                  if (!ok) return shelf.lastFailureMessage;
+                  if (!mounted) return null;
+                  Navigator.pop(context, true);
+                  return null;
+                },
+          ),
         ),
       ),
     );
@@ -279,25 +351,47 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          ok ? 'Session deleted' : shelf.lastFailureMessage ??
-              'The session could not be deleted.',
+          ok
+              ? 'Session deleted'
+              : shelf.lastFailureMessage ?? 'The session could not be deleted.',
         ),
       ),
     );
   }
 }
 
-/// Totals for the sessions currently listed.
+/// All-time totals for the reader's reading history.
+///
+/// Fed by a `COUNT`/`SUM` over storage ([SessionTotals]) rather than by summing
+/// the visible page, so the figures stay correct no matter how many sessions
+/// exist. The card says so explicitly when older sessions exist but are not on
+/// screen — a summary that quietly means "the last 200" is exactly the kind of
+/// number that looks right and is not.
 class _HistorySummary extends StatelessWidget {
-  final List<ReadingSession> sessions;
+  /// Real totals, or `null` while the aggregate query is still running.
+  final SessionTotals? totals;
 
-  const _HistorySummary({required this.sessions});
+  /// True when the totals finished loading but could not be read. Shown as an
+  /// explicit failure, never as "0".
+  final bool failed;
+
+  /// How many sessions the list below actually rendered.
+  final int listedSessions;
+
+  /// Whether the list is capped and therefore incomplete.
+  final bool hasMore;
+
+  const _HistorySummary({
+    required this.totals,
+    required this.failed,
+    required this.listedSessions,
+    required this.hasMore,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final pages = sessions.fold(0, (sum, s) => sum + s.pagesRead);
-    final minutes = sessions.fold(0, (sum, s) => sum + s.duration.inMinutes);
+    final minutes = totals?.readingDuration.inMinutes;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.cardPadding),
@@ -306,21 +400,70 @@ class _HistorySummary extends StatelessWidget {
         border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SummaryItem(
-            value: '${sessions.length}',
-            label: 'SESSIONS',
-          ),
-          _Divider(color: c.divider),
-          _SummaryItem(value: '$pages', label: 'PAGES'),
-          _Divider(color: c.divider),
-          _SummaryItem(
-            value: minutes < 60
-                ? '${minutes}m'
-                : '${(minutes / 60).toStringAsFixed(1)}h',
-            label: 'TIME',
-          ),
+          if (failed)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Your reading totals could not be read. Pull down to try again.',
+                style: AppTextStyles.bodySmall.copyWith(color: c.danger),
+              ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 480 ? 3 : 2;
+                final gap = AppSpacing.md;
+                final width =
+                    (constraints.maxWidth - gap * (columns - 1)) / columns;
+                final items = [
+                  (
+                    totals == null ? '…' : '${totals!.sessionCount}',
+                    'SESSIONS',
+                  ),
+                  (totals == null ? '…' : '${totals!.pagesRead}', 'PAGES'),
+                  (
+                    minutes == null
+                        ? '…'
+                        : minutes < 60
+                        ? '${minutes}m'
+                        : '${(minutes / 60).toStringAsFixed(1)}h',
+                    'TIME',
+                  ),
+                ];
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: AppSpacing.md,
+                  children: [
+                    for (final item in items)
+                      SizedBox(
+                        width: width,
+                        child: _SummaryItem(value: item.$1, label: item.$2),
+                      ),
+                  ],
+                );
+              },
+            ),
+          if (hasMore) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Semantics(
+              label: totals == null
+                  ? 'Not every session is shown.'
+                  : 'Showing $listedSessions of ${totals!.sessionCount} '
+                        'sessions below.',
+              child: ExcludeSemantics(
+                child: Text(
+                  totals == null
+                      ? 'Not every session is shown below.'
+                      : 'All-time totals. Showing $listedSessions of '
+                            '${totals!.sessionCount} sessions below.',
+                  style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -336,68 +479,16 @@ class _SummaryItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Expanded(
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: AppTextStyles.headlineMedium.copyWith(color: c.ink),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            label,
-            style: AppTextStyles.sectionHeader.copyWith(
-              color: c.inkTertiary,
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Divider extends StatelessWidget {
-  final Color color;
-
-  const _Divider({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(width: 1, height: 30, color: color);
-  }
-}
-
-class _HistoryError extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-
-  const _HistoryError({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxxl),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 40, color: c.inkTertiary),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value, style: AppTextStyles.headlineMedium.copyWith(color: c.ink)),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          label,
+          style: AppTextStyles.labelSmall.copyWith(color: c.inkTertiary),
         ),
-      ),
+      ],
     );
   }
 }

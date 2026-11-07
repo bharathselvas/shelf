@@ -8,6 +8,7 @@ import '../../../../domain/models/reading_activity.dart';
 import '../../../../domain/models/reading_insights.dart';
 import '../../../../domain/models/reading_streak.dart';
 import '../../../../domain/services/reading_analytics_builder.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
 
 /// A reader dashboard built entirely from real data.
 ///
@@ -112,14 +113,25 @@ class _Bar extends StatelessWidget {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                label,
-                style: AppTextStyles.bodySmall.copyWith(color: c.ink),
+              // Flexible on both sides, so a long label wraps instead of
+              // pushing the count off the edge.
+              Flexible(
+                child: Text(
+                  label,
+                  style: AppTextStyles.bodySmall.copyWith(color: c.ink),
+                ),
               ),
-              Text(
-                '$count',
-                style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: Text(
+                  '$count',
+                  textAlign: TextAlign.right,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: c.inkSecondary,
+                  ),
+                ),
               ),
             ],
           ),
@@ -174,6 +186,13 @@ class _AllTimeStatsState extends State<_AllTimeStats> {
       builder: (context, snapshot) {
         final analytics = snapshot.data;
         if (analytics == null) {
+          // Loading, or failed. A permanent spinner for a failed read tells the
+          // reader the app is still working when it has given up.
+          if (snapshot.hasError) {
+            return const InlineLoadFailure(
+              message: 'Your reading totals could not be read.',
+            );
+          }
           return const SizedBox(
             height: 60,
             child: Center(child: CircularProgressIndicator()),
@@ -190,38 +209,38 @@ class _AllTimeStatsState extends State<_AllTimeStats> {
 
         return Column(
           children: [
-            Row(
-              children: [
-                for (var i = 0; i < tiles.length; i++) ...[
-                  if (i > 0) Container(width: 1, height: 34, color: c.divider),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            tiles[i].$2,
-                            style: AppTextStyles.headlineMedium.copyWith(
-                              color: c.ink,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final itemWidth = (constraints.maxWidth - AppSpacing.lg) / 2;
+                return Wrap(
+                  spacing: AppSpacing.lg,
+                  runSpacing: AppSpacing.lg,
+                  children: [
+                    for (final item in tiles)
+                      SizedBox(
+                        width: itemWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.$2,
+                              style: AppTextStyles.headlineMedium.copyWith(
+                                color: c.ink,
+                              ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            tiles[i].$1,
-                            style: AppTextStyles.labelSmall.copyWith(
-                              color: c.inkTertiary,
-                              fontSize: 9,
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              item.$1,
+                              style: AppTextStyles.labelSmall.copyWith(
+                                color: c.inkTertiary,
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
+                      ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: AppSpacing.xl),
             const _ShelfBreakdown(),
@@ -253,7 +272,6 @@ class _StreakCardState extends State<_StreakCard> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
     final shelf = ShelfScope.of(context);
     if (_seen != shelf.revision) {
       _seen = shelf.revision;
@@ -265,7 +283,8 @@ class _StreakCardState extends State<_StreakCard> {
       key: ValueKey(_revision),
       future: _streak,
       builder: (context, snapshot) {
-        final streak = snapshot.data ?? ReadingStreak.empty;
+        final c = context.c;
+        final streak = snapshot.data;
         return Container(
           padding: const EdgeInsets.all(AppSpacing.cardPadding),
           decoration: BoxDecoration(
@@ -273,26 +292,33 @@ class _StreakCardState extends State<_StreakCard> {
             border: Border.all(color: c.border),
             borderRadius: BorderRadius.circular(AppRadii.lg),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _StreakStat(
-                  label: 'CURRENT STREAK',
-                  value: '${streak.current}',
-                  unit: streak.current == 1 ? 'day' : 'days',
-                  highlight: streak.hasStreak,
+          child: streak == null
+              // Never `ReadingStreak.empty` here. That would render "0 days /
+              // 0 days" in the dashboard's largest type — the most confident
+              // claim on the screen — for a database that was never read.
+              ? const InlineLoadFailure(
+                  message: 'Your streaks could not be read.',
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: _StreakStat(
+                        label: 'CURRENT STREAK',
+                        value: '${streak.current}',
+                        unit: streak.current == 1 ? 'day' : 'days',
+                        highlight: streak.hasStreak,
+                      ),
+                    ),
+                    Container(width: 1, height: 40, color: c.divider),
+                    Expanded(
+                      child: _StreakStat(
+                        label: 'LONGEST STREAK',
+                        value: '${streak.longest}',
+                        unit: streak.longest == 1 ? 'day' : 'days',
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              Container(width: 1, height: 40, color: c.divider),
-              Expanded(
-                child: _StreakStat(
-                  label: 'LONGEST STREAK',
-                  value: '${streak.longest}',
-                  unit: streak.longest == 1 ? 'day' : 'days',
-                ),
-              ),
-            ],
-          ),
         );
       },
     );
@@ -334,16 +360,26 @@ class _StreakStat extends StatelessWidget {
               Icon(Icons.local_fire_department, size: 18, color: c.success),
               const SizedBox(width: 4),
             ],
-            Text(
-              value,
-              style: AppTextStyles.displayMedium.copyWith(
-                color: highlight ? c.success : c.ink,
+            // Flexible: the figure and its unit sit side by side in a fixed
+            // tile, and at a large text scale the two no longer fitted.
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.displayMedium.copyWith(
+                  color: highlight ? c.success : c.ink,
+                ),
               ),
             ),
             const SizedBox(width: 3),
-            Text(
-              unit,
-              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+            Flexible(
+              child: Text(
+                unit,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+              ),
             ),
           ],
         ),
@@ -398,6 +434,11 @@ class _ActivityCardState extends State<_ActivityCard> {
       future: _pace,
       builder: (context, snapshot) {
         final pace = snapshot.data;
+        if (snapshot.hasError) {
+          return const InlineLoadFailure(
+            message: 'Your reading pace could not be read.',
+          );
+        }
         if (pace == null) return const SizedBox.shrink();
         if (pace.sessionCount == 0) {
           return Text(
@@ -418,18 +459,27 @@ class _ActivityCardState extends State<_ActivityCard> {
                 padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      row.$1,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: c.inkSecondary,
+                    // Flexible on both sides: "Average pages per session" and
+                    // its value could not both fit at a large text scale.
+                    Flexible(
+                      child: Text(
+                        row.$1,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: c.inkSecondary,
+                        ),
                       ),
                     ),
-                    Text(
-                      row.$2,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: c.ink,
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(width: AppSpacing.sm),
+                    Flexible(
+                      child: Text(
+                        row.$2,
+                        textAlign: TextAlign.right,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: c.ink,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -490,6 +540,11 @@ class _InsightsCardState extends State<_InsightsCard> {
       future: _insights,
       builder: (context, snapshot) {
         final insights = snapshot.data;
+        if (snapshot.hasError) {
+          return const InlineLoadFailure(
+            message: 'Your insights could not be calculated.',
+          );
+        }
         if (insights == null) return const SizedBox.shrink();
 
         return Column(
@@ -497,7 +552,9 @@ class _InsightsCardState extends State<_InsightsCard> {
           children: [
             Text(
               'INSIGHTS',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             if (insights.isEmpty)

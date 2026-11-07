@@ -18,11 +18,13 @@ ShelfState testMocks({
   int readingGoal = 12,
   MockReadingSessionRepository? sessions,
   MockShelfRepository? shelf,
+  MockProfileRepository? profileRepository,
 }) => ShelfState(
   shelfRepository: shelf ?? MockShelfRepository(),
   bookRepository: MockBookRepository(),
   profile: MockProfileRepository.profile,
   readingGoal: readingGoal,
+  profileRepository: profileRepository,
   sessionRepository: sessions ?? MockReadingSessionRepository(),
   goalRepository: MockReadingGoalRepository(),
   noteRepository: MockBookNoteRepository(),

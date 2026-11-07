@@ -330,7 +330,14 @@ class _BookmarkEditorSheetState extends State<BookmarkEditorSheet> {
 }
 
 /// Editor for the reader's own rating and review.
+///
+/// [initialRating] is `0` for a book that has never been rated. The stars then
+/// render unselected and Save stays disabled until the reader actually chooses
+/// one: opening a new review already showing four filled stars would be the app
+/// inventing an opinion on the reader's behalf, and a single stray tap would
+/// silently persist a rating nobody gave.
 class ReviewEditorSheet extends StatefulWidget {
+  /// 1–5 for an existing rating, `0` when unrated.
   final int initialRating;
   final String? initialReview;
 
@@ -393,10 +400,13 @@ class _ReviewEditorSheetState extends State<ReviewEditorSheet> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () => Navigator.pop(
-                  context,
-                  (rating: _rating, review: _review.text.trim()),
-                ),
+                // Nothing to save until a rating is actually chosen.
+                onPressed: _rating < 1
+                    ? null
+                    : () => Navigator.pop(
+                        context,
+                        (rating: _rating, review: _review.text.trim()),
+                      ),
                 child: const Text('Save'),
               ),
             ),
@@ -442,9 +452,8 @@ class StarRating extends StatelessWidget {
             child: IconButton(
               onPressed: onChanged == null ? null : () => onChanged!(value),
               iconSize: size,
-              visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               tooltip: onChanged == null ? null : 'Rate $value out of 5',
               icon: Icon(
                 value <= rating ? Icons.star_rounded : Icons.star_outline_rounded,

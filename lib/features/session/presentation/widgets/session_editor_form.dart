@@ -31,8 +31,15 @@ class SessionEditorForm extends StatefulWidget {
   final DateTime nowLocal;
 
   /// Called with the collected values. The caller performs the repository
-  /// mutation and reports any rejection through [onCancel]-style messaging.
-  final Future<void> Function({
+  /// mutation and returns `null` on success, or a reader-facing reason on
+  /// refusal.
+  ///
+  /// The reason is **returned**, not left to a snackbar or a side channel,
+  /// because this sheet is the only thing on screen while it is open: a caller
+  /// that swallowed the result turned "Save" into a button that appeared to do
+  /// nothing, and the reader had no way to find out why. Making the caller
+  /// hand back the message means a silent save is not expressible.
+  final Future<String?> Function({
     required String bookId,
     required DateTime startTime,
     required DateTime endTime,
@@ -187,15 +194,26 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
       _submitting = true;
       _formError = null;
     });
-    await widget.onSubmit(
-      bookId: _bookId,
-      startTime: _startInstant!,
-      endTime: _endInstant!,
-      startPage: _startPageValue!,
-      endPage: _endPageValue!,
-    );
+    // The repository is the authority on whether this record is legal; the
+    // form only checks what it can see. A refusal must land on screen, or the
+    // reader taps Save and the sheet simply stops spinning.
+    String? refusal;
+    try {
+      refusal = await widget.onSubmit(
+        bookId: _bookId,
+        startTime: _startInstant!,
+        endTime: _endInstant!,
+        startPage: _startPageValue!,
+        endPage: _endPageValue!,
+      );
+    } catch (e) {
+      refusal = 'That session could not be saved. Please try again.';
+    }
     if (!mounted) return;
-    setState(() => _submitting = false);
+    setState(() {
+      _submitting = false;
+      if (refusal != null) _formError = refusal;
+    });
   }
 
   @override
@@ -288,7 +306,6 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                   child: _PageField(
                     label: 'Start page',
                     controller: _startPage,
-                    enabled: true,
                   ),
                 ),
                 const SizedBox(width: AppSpacing.lg),
@@ -296,7 +313,6 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                   child: _PageField(
                     label: 'End page',
                     controller: _endPage,
-                    enabled: true,
                   ),
                 ),
               ],
@@ -415,13 +431,8 @@ class _PickerRow extends StatelessWidget {
 class _PageField extends StatelessWidget {
   final String label;
   final TextEditingController controller;
-  final bool enabled;
 
-  const _PageField({
-    required this.label,
-    required this.controller,
-    required this.enabled,
-  });
+  const _PageField({required this.label, required this.controller});
 
   @override
   Widget build(BuildContext context) {
@@ -431,7 +442,6 @@ class _PageField extends StatelessWidget {
         _FieldLabel(label),
         TextField(
           controller: controller,
-          enabled: enabled,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: const InputDecoration(hintText: '0'),

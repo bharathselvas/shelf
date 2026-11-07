@@ -181,6 +181,52 @@ void main() {
       expect(second.id, 'local-user');
     });
 
+    test('a new profile is dated from the clock, not a build-time constant',
+        () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      // A clock the build cannot know about: any hardcoded year fails here.
+      final repo = LocalProfileRepository(
+        db,
+        now: () => DateTime(2011, 7, 4),
+      );
+      final profile = await repo.getProfile();
+      expect(profile.memberSince, '2011-07-04');
+      expect(profile.memberSinceYear, '2011');
+    });
+
+    test('a renamed profile survives reopening the row and keeps its join date',
+        () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      final repo = LocalProfileRepository(db, now: () => DateTime(2011, 7, 4));
+      final created = await repo.getProfile();
+
+      await repo.saveProfile(
+        created.copyWith(
+          name: '  Sam Rivera  ',
+          avatarUrl: '  https://example.com/a.png  ',
+        ),
+      );
+
+      final stored = await LocalProfileRepository(db).getProfile();
+      expect(stored.name, 'Sam Rivera');
+      expect(stored.avatarUrl, 'https://example.com/a.png');
+      expect(stored.memberSince, '2011-07-04');
+    });
+
+    test('saving a profile refuses a blank name', () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      final repo = LocalProfileRepository(db);
+      final profile = await repo.getProfile();
+      await expectLater(
+        repo.saveProfile(profile.copyWith(name: '   ')),
+        throwsArgumentError,
+      );
+      expect((await repo.getProfile()).name, isNot('   '));
+    });
+
     test('settings round-trip with defaults', () async {
       final db = openInMemoryShelfDatabase();
       addTearDown(db.dispose);

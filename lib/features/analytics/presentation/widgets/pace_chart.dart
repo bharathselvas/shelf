@@ -11,6 +11,10 @@ import '../../../../core/theme/shelf_colors.dart';
 ///
 /// Zero buckets are plotted as zero: gaps stay visible instead of being
 /// compressed away, which would imply continuous reading.
+/// Plot area height. One constant so the chart frame and the average label's
+/// offset can never drift apart.
+const double _chartHeight = 120;
+
 class PaceChart extends StatelessWidget {
   /// Pages read per bucket, oldest first.
   final List<int> values;
@@ -45,7 +49,7 @@ class PaceChart extends StatelessWidget {
     return Column(
       children: [
         SizedBox(
-          height: 120,
+          height: _chartHeight,
           width: double.infinity,
           child: Stack(
             children: [
@@ -60,8 +64,8 @@ class PaceChart extends StatelessWidget {
               ),
               Positioned(
                 right: 0,
-                top: ((1 - (max == 0 ? 0.0 : average / max)) * 120 - 20)
-                    .clamp(0.0, 96.0),
+                top: ((1 - (max == 0 ? 0.0 : average / max)) * _chartHeight - 20)
+                    .clamp(0.0, _chartHeight - 24),
                 child: Text(
                   averageLabel,
                   style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
@@ -179,7 +183,13 @@ class _SparklinePainter extends CustomPainter {
     );
   }
 
+  /// Both colours are compared, not just the line: a light/dark switch changes
+  /// [guideColor] while the data is identical, and omitting it left the dashed
+  /// average line painted in the previous theme's ink.
   @override
   bool shouldRepaint(covariant _SparklinePainter old) =>
-      old.points != points || old.average != average || old.lineColor != lineColor;
+      old.points != points ||
+      old.average != average ||
+      old.lineColor != lineColor ||
+      old.guideColor != guideColor;
 }

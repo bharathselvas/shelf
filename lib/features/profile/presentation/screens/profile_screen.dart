@@ -9,6 +9,7 @@ import '../../../../domain/models/user_profile.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
 import '../../../session/presentation/screens/reading_history_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/profile_dashboard.dart';
 
 /// Profile: the reader, their real reading statistics, and where to go next.
@@ -27,32 +28,38 @@ class ProfileScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileHeader(user: shelf.profile),
-
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenPadding,
+        child: ShelfContentFrame(
+          maxWidth: 720,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ProfileHeader(
+                  user: shelf.profile,
+                  editable: shelf.profileEditable,
                 ),
-                child: const ProfileDashboard(),
-              ),
 
-              const SizedBox(height: AppSpacing.xxl),
-              Divider(height: 1, color: c.divider),
-              const SizedBox(height: AppSpacing.xl),
-
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenPadding,
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenPadding,
+                  ),
+                  child: const ProfileDashboard(),
                 ),
-                child: _PreferencesSection(),
-              ),
 
-              const SizedBox(height: AppSpacing.xxxl),
-            ],
+                const SizedBox(height: AppSpacing.xxl),
+                Divider(height: 1, color: c.divider),
+                const SizedBox(height: AppSpacing.xl),
+
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenPadding,
+                  ),
+                  child: _PreferencesSection(),
+                ),
+
+                const SizedBox(height: AppSpacing.xxxl),
+              ],
+            ),
           ),
         ),
       ),
@@ -63,11 +70,29 @@ class ProfileScreen extends StatelessWidget {
 class _ProfileHeader extends StatelessWidget {
   final UserProfile user;
 
-  const _ProfileHeader({required this.user});
+  /// Whether the backend can actually store an edit. When it cannot the edit
+  /// affordance is hidden rather than shown as a control that silently fails.
+  final bool editable;
+
+  const _ProfileHeader({required this.user, required this.editable});
+
+  Future<void> _edit(BuildContext context) async {
+    final shelf = ShelfScope.read(context);
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ProfileEditorSheet(initial: shelf.profile),
+    );
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Profile updated')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final year = user.memberSinceYear;
     return Padding(
       padding: const EdgeInsets.only(
         top: AppSpacing.xxxl,
@@ -76,24 +101,246 @@ class _ProfileHeader extends StatelessWidget {
       child: Center(
         child: Column(
           children: [
-            CircleAvatar(
-              radius: 44,
-              backgroundColor: c.primaryContainer,
-              backgroundImage: NetworkImage(user.avatarUrl),
-              onBackgroundImageError: (_, _) {},
-              child: null,
+            Semantics(
+              button: editable,
+              label: editable
+                  ? 'Edit profile picture for ${user.name}'
+                  : 'Profile picture for ${user.name}',
+              // The initials below would otherwise be announced a second time,
+              // under this same node.
+              excludeSemantics: true,
+              child: GestureDetector(
+                onTap: editable ? () => _edit(context) : null,
+                child: CircleAvatar(
+                  radius: 44,
+                  backgroundColor: c.primaryContainer,
+                  backgroundImage: user.avatarUrl.isEmpty
+                      ? null
+                      : NetworkImage(user.avatarUrl),
+                  // A dead URL must not take the header down; the placeholder
+                  // circle is a perfectly good fallback.
+                  onBackgroundImageError: user.avatarUrl.isEmpty
+                      ? null
+                      : (_, _) {},
+                  child: user.avatarUrl.isEmpty
+                      ? Text(
+                          _initials(user.name),
+                          style: AppTextStyles.headlineMedium.copyWith(
+                            color: c.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      : null,
+                ),
+              ),
             ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              user.name,
-              style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    user.name,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
+                  ),
+                ),
+                if (editable)
+                  // Keep the edit action at the app's 48dp touch-target floor.
+                  IconButton(
+                    onPressed: () => _edit(context),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    color: c.inkSecondary,
+                    tooltip: 'Edit profile',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Reading since ${user.memberSince}',
+              // The join date is real stored data. A profile whose stored value
+              // is unreadable simply omits the line rather than inventing one.
+              year == null ? 'Local reader' : 'Using Shelf since $year',
               style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Up to two initials, so an unnamed-but-titled profile still reads as a
+  /// person rather than a blank circle.
+  static String _initials(String name) {
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    if (words.isEmpty) return '?';
+    if (words.length == 1) {
+      return words.first.characters.first.toUpperCase();
+    }
+    return (words.first.characters.first + words.last.characters.first)
+        .toUpperCase();
+  }
+}
+
+/// Renames the reader and optionally sets an avatar.
+///
+/// Persisted through [ShelfState.saveProfile]; a rejected value (blank name,
+/// non-http avatar address) is reported inline rather than silently dropped.
+class _ProfileEditorSheet extends StatefulWidget {
+  final UserProfile initial;
+
+  const _ProfileEditorSheet({required this.initial});
+
+  @override
+  State<_ProfileEditorSheet> createState() => _ProfileEditorSheetState();
+}
+
+class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.initial.name,
+  );
+  late final TextEditingController _avatar = TextEditingController(
+    text: widget.initial.avatarUrl,
+  );
+
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _avatar.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final shelf = ShelfScope.read(context);
+    final ok = await shelf.saveProfile(
+      name: _name.text,
+      avatarUrl: _avatar.text,
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = shelf.lastFailureMessage ?? 'Could not save your profile.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final theme = Theme.of(context);
+    // Keyboard inset plus a scroll view plus SafeArea. A bare Column in a
+    // bottom sheet overflows by ~40px on a 320x568 device the moment the
+    // keyboard opens, which is exactly the device size most likely to be
+    // entering a name.
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.screenPadding,
+              AppSpacing.lg,
+              AppSpacing.screenPadding,
+              AppSpacing.xl,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Edit profile',
+                  style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                TextField(
+                  controller: _name,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 40,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                    labelText: 'Display name',
+                    helperText:
+                        'Shown on your Profile screen. Stays on this device.',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _avatar,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                    labelText: 'Avatar image address (optional)',
+                    helperText:
+                        'An http or https link. Leave blank to use initials.',
+                  ),
+                  onSubmitted: (_) => _save(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _error!,
+                      style: AppTextStyles.caption.copyWith(color: c.danger),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.pop(context, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _busy ? null : _save,
+                        child: _busy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Save'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

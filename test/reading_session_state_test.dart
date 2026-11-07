@@ -534,7 +534,13 @@ void main() {
       await buildWithoutSessions();
       expect(await state.startReadingSession('b1'), isFalse);
       expect(state.activeSession, isNull);
-      expect(state.lastError, isNotNull);
+      // Asserted on the reader-facing surface, not on `lastError`: an
+      // unsupported backend is an *expected* rejection, so it is recorded as a
+      // typed validation error rather than a raw failure. What matters is that
+      // the reader is told, and told in plain language.
+      expect(state.lastValidationError, ShelfValidationError.unsupported);
+      expect(state.lastFailureMessage, isNotNull);
+      expect(state.lastFailureMessage, isNot(contains('sqlite')));
     });
 
     test('history queries return empty rather than failing', () async {

@@ -11,6 +11,12 @@ import 'book_content_editor.dart';
 class BookNotesSection extends StatelessWidget {
   final String bookId;
   final int currentPage;
+
+  /// Upper bound for the page field, when the book's length is known. `null`
+  /// for a book Google Books gave no page count for, in which case any page is
+  /// accepted rather than inventing a length.
+  final int? totalPages;
+
   final bool enabled;
 
   /// Notes, newest first. `null` while loading.
@@ -24,6 +30,7 @@ class BookNotesSection extends StatelessWidget {
     super.key,
     required this.bookId,
     required this.currentPage,
+    required this.totalPages,
     required this.enabled,
     required this.notes,
     required this.onAdd,
@@ -43,8 +50,8 @@ class BookNotesSection extends StatelessWidget {
       onAction: enabled
           ? () => _openEditor(
               context,
-              bookId: bookId,
               currentPage: currentPage,
+              totalPages: totalPages,
               onSubmit: (text, page) => onAdd(bookId, text, page),
             )
           : null,
@@ -57,8 +64,8 @@ class BookNotesSection extends StatelessWidget {
                   onEdit: enabled
                       ? () => _openEditor(
                           context,
-                          bookId: bookId,
                           currentPage: currentPage,
+                          totalPages: totalPages,
                           existing: BookTextDraft(
                             text: note.text,
                             page: note.page,
@@ -157,6 +164,10 @@ class BookBookmarksSection extends StatelessWidget {
 class BookQuotesSection extends StatelessWidget {
   final String bookId;
   final int currentPage;
+
+  /// Upper bound for the page field, when the book's length is known.
+  final int? totalPages;
+
   final bool enabled;
 
   final List<Quote>? quotes;
@@ -168,6 +179,7 @@ class BookQuotesSection extends StatelessWidget {
     super.key,
     required this.bookId,
     required this.currentPage,
+    required this.totalPages,
     required this.enabled,
     required this.quotes,
     required this.onAdd,
@@ -186,8 +198,8 @@ class BookQuotesSection extends StatelessWidget {
       onAction: enabled
           ? () => _openEditor(
               context,
-              bookId: bookId,
               currentPage: currentPage,
+              totalPages: totalPages,
               title: 'Add quote',
               label: 'Quote',
               hint: 'Type or paste the quote…',
@@ -204,8 +216,8 @@ class BookQuotesSection extends StatelessWidget {
                   onEdit: enabled
                       ? () => _openEditor(
                           context,
-                          bookId: bookId,
                           currentPage: currentPage,
+                          totalPages: totalPages,
                           title: 'Edit quote',
                           label: 'Quote',
                           hint: 'Type or paste the quote…',
@@ -224,42 +236,26 @@ class BookQuotesSection extends StatelessWidget {
     );
   }
 
-  Future<void> _openEditor(
-    BuildContext context, {
-    required String bookId,
-    required int currentPage,
-    required String title,
-    required String label,
-    required String hint,
-    required Future<void> Function(String text, int? page) onSubmit,
-    int minLines = 4,
-    BookTextDraft? existing,
-  }) async {
-    final result = await showModalBottomSheet<BookTextDraft>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => BookContentEditorSheet(
-        title: title,
-        label: label,
-        hint: hint,
-        currentPage: currentPage,
-        minLines: minLines,
-        initial: existing,
-      ),
-    );
-    if (result != null) await onSubmit(result.text, result.page);
-  }
 }
 
+/// Opens the note/quote editor and hands the saved draft to [onSubmit].
+///
+/// Shared by the notes and quotes sections: they are the same editor with
+/// different copy, so they share the plumbing too instead of keeping two
+/// near-identical copies that can drift apart.
+///
+/// [totalPages] goes straight through so the editor can refuse a page past the
+/// end of a book whose length Google Books reported. A book with no known length
+/// passes `null` and accepts any page — the app never invents a page count.
 Future<void> _openEditor(
   BuildContext context, {
-  required String bookId,
   required int currentPage,
+  required int? totalPages,
   required Future<void> Function(String text, int? page) onSubmit,
   BookTextDraft? existing,
   String title = 'Note',
   String label = 'Note',
-  String hint = 'Write your note…',
+  String hint = 'Write your note\u2026',
   int minLines = 4,
 }) async {
   final result = await showModalBottomSheet<BookTextDraft>(
@@ -270,6 +266,7 @@ Future<void> _openEditor(
       label: label,
       hint: hint,
       currentPage: currentPage,
+      totalPages: totalPages,
       minLines: minLines,
       initial: existing,
     ),
@@ -376,17 +373,23 @@ class _NoteRow extends StatelessWidget {
                 IconButton(
                   onPressed: onEdit,
                   iconSize: 16,
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Edit note',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
                   icon: const Icon(Icons.edit_outlined),
                 ),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,
                   iconSize: 16,
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Delete note',
                   color: c.danger,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
                   icon: const Icon(Icons.delete_outline),
                 ),
             ],
@@ -446,17 +449,23 @@ class _QuoteRow extends StatelessWidget {
                 IconButton(
                   onPressed: onEdit,
                   iconSize: 16,
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Edit quote',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
                   icon: const Icon(Icons.edit_outlined),
                 ),
               if (onDelete != null)
                 IconButton(
                   onPressed: onDelete,
                   iconSize: 16,
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Delete quote',
                   color: c.danger,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
                   icon: const Icon(Icons.delete_outline),
                 ),
             ],
@@ -502,8 +511,7 @@ class _Chip extends StatelessWidget {
             IconButton(
               onPressed: onDelete,
               iconSize: 12,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               padding: EdgeInsets.zero,
               tooltip: deleteTooltip ?? 'Remove',
               color: c.inkTertiary,

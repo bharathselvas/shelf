@@ -30,8 +30,7 @@ enum ShelfFilter {
   };
 
   /// Count of books in this slice of [library], shown as a badge on the tab.
-  int countIn(List<ShelfBook> library) =>
-      library.where(matches).length;
+  int countIn(List<ShelfBook> library) => library.where(matches).length;
 }
 
 /// How the shelf is ordered.
@@ -54,6 +53,7 @@ enum ShelfSort {
   /// stops the grid from shuffling when the reader scrolls.
   List<ShelfBook> apply(
     List<ShelfBook> books, {
+
     /// Last-read instant per book id, for [ShelfSort.recentlyRead].
     Map<String, DateTime?> lastReadByBookId = const {},
 
@@ -86,7 +86,18 @@ enum ShelfSort {
     return sorted;
   }
 
-  static int _byTitle(ShelfBook a, ShelfBook b) => _compareText(a.title, b.title);
+  /// Title order, falling back to id.
+  ///
+  /// The id tiebreak is what makes the order *total*. Two different books can
+  /// share a title — different editions, or the same book added twice — and
+  /// `List.sort` is not a stable sort, so without a final discriminator those
+  /// two could swap places between rebuilds and make the grid visibly shuffle
+  /// while the reader scrolls. The comparator returning 0 for them was the gap.
+  static int _byTitle(ShelfBook a, ShelfBook b) {
+    final byTitle = _compareText(a.title, b.title);
+    if (byTitle != 0) return byTitle;
+    return a.id.compareTo(b.id);
+  }
 
   /// Case-insensitive text order, with a tiebreak on the raw string so two
   /// titles differing only in case still have a defined order.
@@ -120,9 +131,13 @@ enum ShelfSort {
 
 /// Search, filter and sort the reader's own library.
 ///
-/// [query] matches title and author, case-insensitively, on word starts so
-/// typing "at ha" finds *Atomic Habits*' author without a fuzzy matcher that
-/// would also return noise.
+/// [query] matches title and author, case-insensitively, as a **substring**.
+/// The terms are ANDed: every whitespace-separated term must match somewhere, so
+/// extra words narrow the result rather than being ignored. Substring rather
+/// than word-start matching is deliberate — it means a partial title such as
+/// "habit" still finds *Atomic Habits*, and a partial author still matches.
+///
+/// Note: this is the reader's *own* library. It never queries Google Books.
 class ShelfQuery {
   /// Free-text query over title and author. Empty means no text filter.
   final String query;
@@ -136,15 +151,12 @@ class ShelfQuery {
     this.sort = ShelfSort.recentlyAdded,
   });
 
-  ShelfQuery copyWith({
-    String? query,
-    ShelfFilter? filter,
-    ShelfSort? sort,
-  }) => ShelfQuery(
-    query: query ?? this.query,
-    filter: filter ?? this.filter,
-    sort: sort ?? this.sort,
-  );
+  ShelfQuery copyWith({String? query, ShelfFilter? filter, ShelfSort? sort}) =>
+      ShelfQuery(
+        query: query ?? this.query,
+        filter: filter ?? this.filter,
+        sort: sort ?? this.sort,
+      );
 
   bool get hasQuery => query.trim().isNotEmpty;
 

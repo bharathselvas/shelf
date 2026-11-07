@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'app_fonts.dart';
 
 /// Named type styles for the Shelf UI.
@@ -23,65 +24,68 @@ class AppTextStyles {
 
   static final TextStyle displayLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: FontWeight.w700,
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
+    height: 1.2,
   );
 
   static final TextStyle displayMedium = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: FontWeight.w700,
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
+    height: 1.23,
   );
 
   static final TextStyle headlineLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: FontWeight.w700,
+    height: 1.27,
   );
 
   static final TextStyle headlineMedium = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: FontWeight.w600,
   );
 
   static final TextStyle headlineSmall = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: FontWeight.w600,
   );
 
   static final TextStyle titleLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
   );
 
   static final TextStyle titleMedium = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: FontWeight.w500,
   );
 
   static final TextStyle bodyLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: FontWeight.w400,
-    height: 1.6,
+    height: 1.55,
   );
 
   static final TextStyle bodyMedium = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 1.5,
   );
 
   static final TextStyle bodySmall = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: FontWeight.w400,
   );
 
@@ -99,7 +103,7 @@ class AppTextStyles {
 
   static final TextStyle labelSmall = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: FontWeight.w500,
     letterSpacing: 0.5,
   );

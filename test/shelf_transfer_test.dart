@@ -7,8 +7,10 @@ import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/domain/models/shelf_import.dart';
+import 'package:shelf/app/state/shelf_state.dart';
 import 'package:shelf/domain/models/user_profile.dart';
 
+import 'helpers/mock/mock_book_repository.dart';
 import 'helpers/sqlite3_test_bootstrap.dart';
 
 Book _book(String id, {int totalPages = 300}) => Book(
@@ -179,6 +181,131 @@ void main() {
       final entries = await shelf.getShelf();
       expect(entries.length, 1);
       expect(entries.first.id, 'original');
+    });
+  });
+
+  group('profile round trip', () {
+    test('an edited profile survives export and import', () async {
+      final source = openInMemoryShelfDatabase();
+      addTearDown(source.dispose);
+      final profiles = LocalProfileRepository(
+        source,
+        now: () => DateTime(2019, 5, 4),
+      );
+      await profiles.getProfile();
+      await profiles.saveProfile(
+        (await profiles.getProfile()).copyWith(
+          name: 'Sam Rivera',
+          avatarUrl: 'https://example.com/sam.png',
+        ),
+      );
+
+      final json = await ShelfTransferService(source).exportJson(
+        exportedAt: DateTime.utc(2026, 1, 1),
+      );
+      expect(json, contains('Sam Rivera'));
+
+      final target = openInMemoryShelfDatabase();
+      addTearDown(target.dispose);
+      final transfer = ShelfTransferService(target);
+      await transfer.applyImport(transfer.parseImport(json));
+
+      final restored = await LocalProfileRepository(target).getProfile();
+      expect(restored.name, 'Sam Rivera');
+      expect(restored.avatarUrl, 'https://example.com/sam.png');
+      expect(
+        restored.memberSince,
+        '2019-05-04',
+        reason: 'the join date is part of the backup',
+      );
+    });
+
+    test('application state reloads the imported profile', () async {
+      final source = openInMemoryShelfDatabase();
+      addTearDown(source.dispose);
+      final sourceProfiles = LocalProfileRepository(
+        source,
+        now: () => DateTime(2019, 5, 4),
+      );
+      await sourceProfiles.getProfile();
+      await sourceProfiles.saveProfile(
+        (await sourceProfiles.getProfile()).copyWith(name: 'Imported Reader'),
+      );
+      final json = await ShelfTransferService(source).exportJson(
+        exportedAt: DateTime.utc(2026, 1, 1),
+      );
+
+      final target = openInMemoryShelfDatabase();
+      addTearDown(target.dispose);
+      final targetProfiles = LocalProfileRepository(target);
+      final state = ShelfState(
+        shelfRepository: LocalShelfRepository(target),
+        bookRepository: MockBookRepository(),
+        profile: await targetProfiles.getProfile(),
+        profileRepository: targetProfiles,
+        transfer: ShelfTransferService(target),
+      );
+      await state.init();
+      expect(state.profile.name, 'Reader');
+
+      final preview = await state.prepareImport(json);
+      await state.applyImport(preview);
+
+      expect(
+        state.profile.name,
+        'Imported Reader',
+        reason: 'import replaces the profile row, so state must re-read it',
+      );
+    });
+  });
+
+  group('a backup with no profile', () {
+    test('round trips, and keeps the reader who is importing it', () async {
+      final source = openInMemoryShelfDatabase();
+      addTearDown(source.dispose);
+      // No LocalProfileRepository.getProfile() call: the table is empty, so the
+      // export carries `"profile": null`.
+      await LocalShelfRepository(source).addBook(_book('b1'));
+      final json = await ShelfTransferService(source).exportJson(
+        exportedAt: DateTime.utc(2026, 1, 1),
+      );
+      expect(json, contains('"profile": null'));
+
+      final target = openInMemoryShelfDatabase();
+      addTearDown(target.dispose);
+      final targetProfiles = LocalProfileRepository(target);
+      await targetProfiles.getProfile();
+      await targetProfiles.saveProfile(
+        (await targetProfiles.getProfile()).copyWith(name: 'Existing Reader'),
+      );
+
+      final transfer = ShelfTransferService(target);
+      final preview = transfer.parseImport(json);
+      expect(preview.profile, isNull);
+      await transfer.applyImport(preview);
+
+      expect(
+        (await LocalShelfRepository(target).getShelf()).single.id,
+        'b1',
+        reason: 'the library still imported',
+      );
+      expect(
+        (await targetProfiles.getProfile()).name,
+        'Existing Reader',
+        reason: 'a backup with no profile must not erase the current identity',
+      );
+    });
+
+    test('a malformed profile is still rejected', () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      expect(
+        () => ShelfTransferService(db).parseImport(
+          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z",'
+          '"profile":{"id":"p"},"books":[],"shelf":[]}',
+        ),
+        throwsA(isA<ShelfImportException>()),
+      );
     });
   });
 }

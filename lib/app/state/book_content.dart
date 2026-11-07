@@ -65,8 +65,21 @@ class BookReadingHistory {
   double get averagePagesPerSession =>
       sessionCount == 0 ? 0 : pagesRead / sessionCount;
 
-  DateTime? get lastReadAt =>
-      sessions.isEmpty ? null : sessions.first.endedAt;
+  /// When this book was last read, or `null` if never.
+  ///
+  /// Computed from the sessions themselves rather than read off `sessions.first`:
+  /// this class is publicly constructible, so relying on the caller having
+  /// sorted newest-first would report the *oldest* session as the last one
+  /// whenever they did not.
+  DateTime? get lastReadAt {
+    DateTime? latest;
+    for (final session in sessions) {
+      if (latest == null || session.endedAt.isAfter(latest)) {
+        latest = session.endedAt;
+      }
+    }
+    return latest;
+  }
 }
 
 /// Sentinel for the zero-book case, kept separate so the empty snapshot is a

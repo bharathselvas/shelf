@@ -167,4 +167,22 @@ class MockReadingSessionRepository implements ReadingSessionRepository {
     });
     return stats;
   }
+
+  @override
+  Future<SessionTotals> allTimeTotals() async {
+    var pages = 0;
+    var seconds = 0;
+    final books = <String>{};
+    for (final session in _sessions) {
+      pages += session.pagesRead;
+      seconds += session.duration.inSeconds;
+      books.add(session.bookId);
+    }
+    return SessionTotals(
+      sessionCount: _sessions.length,
+      pagesRead: pages,
+      readingDuration: Duration(seconds: seconds),
+      booksRead: books.length,
+    );
+  }
 }

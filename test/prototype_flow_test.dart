@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
+import 'package:shelf/data/google_books/google_books_book_repository.dart';
+
 import 'helpers/mock/mock_book_repository.dart';
 import 'helpers/mock/mock_library_repositories.dart';
 import 'helpers/mock/mock_reading_session_repository.dart';
 import 'fixtures/static_catalogue.dart';
 import 'helpers/mock/mock_profile_repository.dart';
 import 'helpers/mock/mock_shelf_repository.dart';
+
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
@@ -17,12 +20,17 @@ import 'package:shelf/features/profile/presentation/screens/profile_screen.dart'
 import 'package:shelf/features/settings/presentation/screens/settings_screen.dart';
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
 import 'package:shelf/features/shelf/presentation/widgets/search_sheet.dart';
+import 'package:shelf/core/constants/app_spacing.dart';
 
 /// Application state on the in-memory backend, wired with every repository the
 /// local backend has so screens behave as they do on a device.
-ShelfState freshState({int readingGoal = 12, DateTime? now}) => ShelfState(
+ShelfState freshState({
+  int readingGoal = 12,
+  DateTime? now,
+  MockBookRepository? bookRepository,
+}) => ShelfState(
   shelfRepository: MockShelfRepository(),
-  bookRepository: MockBookRepository(),
+  bookRepository: bookRepository ?? MockBookRepository(),
   profile: MockProfileRepository.profile,
   readingGoal: readingGoal,
   sessionRepository: MockReadingSessionRepository(),
@@ -40,6 +48,17 @@ Future<ShelfState> shelving(List<Book> books) async {
     await state.addBook(book);
   }
   return state;
+}
+
+class _ApiKeyMissingBookRepository extends MockBookRepository {
+  @override
+  Future<List<Book>> searchBooks(String query) async {
+    throw const GoogleBooksException(
+      GoogleBooksErrorKind.apiKeyRequired,
+      'API key required.',
+      statusCode: 429,
+    );
+  }
 }
 
 /// Pumps a single screen inside a fresh [ShelfState].
@@ -146,6 +165,19 @@ void main() {
 
       expect(find.text('No books match that search'), findsOneWidget);
     });
+
+    testWidgets('shows API key guidance without a useless retry action', (
+      tester,
+    ) async {
+      final state = freshState(bookRepository: _ApiKeyMissingBookRepository());
+      await tester.pumpWidget(_wrap(state, const SearchSheet()));
+      await tester.enterText(find.byType(TextField), 'dune');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('GOOGLE_BOOKS_API_KEY'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
   });
 
   group('BookDetailScreen status actions', () {
@@ -204,8 +236,10 @@ void main() {
       expect(book.currentPage, book.totalPages);
       expect(find.text('Read Again'), findsOneWidget);
       expect(find.text('100% read'), findsNothing); // detail shows page counts
-      expect(find.text('${book.totalPages} of ${book.totalPages} pages'),
-          findsOneWidget);
+      expect(
+        find.text('${book.totalPages} of ${book.totalPages} pages'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a finished book shows completed progress', (tester) async {
@@ -220,8 +254,10 @@ void main() {
 
       expect(find.text('Finished'), findsOneWidget);
       expect(
-        find.text('${MockCatalogue.interiorArchitecture.totalPages} of '
-            '${MockCatalogue.interiorArchitecture.totalPages} pages'),
+        find.text(
+          '${MockCatalogue.interiorArchitecture.totalPages} of '
+          '${MockCatalogue.interiorArchitecture.totalPages} pages',
+        ),
         findsOneWidget,
       );
     });
@@ -306,7 +342,9 @@ void main() {
       expect(find.textContaining('Tap + to search'), findsOneWidget);
     });
 
-    testWidgets('a Want to Read book shows only under that tab', (tester) async {
+    testWidgets('a Want to Read book shows only under that tab', (
+      tester,
+    ) async {
       final state = await shelving([MockCatalogue.theLoom]);
       await pumpShelf(tester, state);
 
@@ -358,10 +396,13 @@ void main() {
       expect(find.textContaining('enough reading behind them'), findsOneWidget);
     });
 
-    testWidgets('counts come from recorded sessions, not constants',
-        (tester) async {
-      final state = await shelving(
-          [MockCatalogue.silentWoods, MockCatalogue.theLoom]);
+    testWidgets('counts come from recorded sessions, not constants', (
+      tester,
+    ) async {
+      final state = await shelving([
+        MockCatalogue.silentWoods,
+        MockCatalogue.theLoom,
+      ]);
       await state.startReading('book-003');
       await state.addSession(
         bookId: 'book-003',
@@ -408,7 +449,10 @@ void main() {
 
     testWidgets('routes to reading history and goals', (tester) async {
       await tester.pumpWidget(
-        _wrap(freshState(now: DateTime(2026, 10, 8, 21)), const ProfileScreen()),
+        _wrap(
+          freshState(now: DateTime(2026, 10, 8, 21)),
+          const ProfileScreen(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -439,6 +483,32 @@ void main() {
       expect(find.textContaining('On this device'), findsOneWidget);
     });
 
+    testWidgets('the ABOUT rows respect the screen inset', (tester) async {
+      // Regression: these rows used to render in a Column with no horizontal
+      // padding while every neighbouring section carries AppSpacing.screenPadding,
+      // so they ran flush to the edge and the right-aligned values were clipped.
+      // Asserting "inside the screen" is too weak — an un-padded row still ends
+      // exactly at the right edge — so the exact inset is checked.
+      await tester.pumpWidget(_wrap(freshState(), const SettingsScreen()));
+      await tester.pumpAndSettle();
+
+      final width =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      final contentInset =
+          (width > 680 ? (width - 680) / 2 : 0) + AppSpacing.screenPadding;
+
+      expect(
+        tester.getTopLeft(find.text('Books on your shelf')).dx,
+        contentInset,
+        reason: 'label must align with the constrained content frame',
+      );
+      expect(
+        tester.getTopRight(find.text('On this device')).dx,
+        width - contentInset,
+        reason: 'right-aligned value must stop short of the screen edge',
+      );
+    });
+
     testWidgets('the goals screen can set a real goal', (tester) async {
       final state = freshState();
       await tester.pumpWidget(_wrap(state, const SettingsScreen()));
@@ -450,8 +520,12 @@ void main() {
       await tester.tap(find.text('Set a goal'));
       await tester.pumpAndSettle();
 
-      // The sheet opened with a real, valid default.
+      // The sheet opened blank: a new goal must not arrive with a target
+      // somebody else chose.
       expect(find.text('Reading goal'), findsOneWidget);
+      expect(find.text('Enter a whole number.'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, '12');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Set goal'));
       await tester.pumpAndSettle();
 

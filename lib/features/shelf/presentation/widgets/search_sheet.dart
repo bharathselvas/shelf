@@ -6,6 +6,7 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/shelf_state.dart';
+import '../../../../data/google_books/google_books_book_repository.dart';
 import '../../../../domain/models/book.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
@@ -29,14 +30,17 @@ class _SearchSheetState extends State<SearchSheet> {
   bool _searched = false;
   bool _loading = false;
   String? _error;
+  bool _canRetry = true;
 
   /// The most recently submitted query, so Retry repeats it verbatim.
   String _lastQuery = '';
+  int _requestId = 0;
 
   /// Debounced search: Firestore-style keystroke storms are what a 400ms
   /// debounce prevents; explicit submission skips the wait.
   void _onChanged(String query) {
     _debounce?.cancel();
+    _requestId++;
     if (query.trim().isEmpty) {
       setState(() {
         _results = const [];
@@ -50,49 +54,66 @@ class _SearchSheetState extends State<SearchSheet> {
   }
 
   void _run(String query) async {
+    _debounce?.cancel();
+    final requestId = ++_requestId;
     // A second keystroke-driven search supersedes an in-flight one; remember
     // the query so the error state's Retry re-runs what actually failed.
     _lastQuery = query;
     setState(() {
       _loading = true;
       _error = null;
+      _canRetry = true;
     });
     try {
       final results = await ShelfScope.read(context).searchBooks(query);
-      if (!mounted) return;
+      if (!mounted || requestId != _requestId) return;
       setState(() {
         _searched = true;
         _results = results;
         _loading = false;
       });
-    } catch (e) {
-      if (!mounted) return;
+    } on GoogleBooksException catch (e) {
+      if (!mounted || requestId != _requestId) return;
       setState(() {
         _searched = true;
         _loading = false;
-        // The Google Books provider already wraps failures in a user-safe
-        // message; fall back to a generic sentence for unexpected errors.
-        _error = e.toString().startsWith('GoogleBooksException')
-            ? _messageFor(e)
-            : 'Something went wrong searching. Please try again.';
+        _error = _messageFor(e);
+        _canRetry = e.kind != GoogleBooksErrorKind.apiKeyRequired;
+      });
+    } on Object {
+      // Anything else is a bug rather than a provider failure; say so plainly
+      // instead of pretending it was a network problem.
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _searched = true;
+        _loading = false;
+        _error = 'Something went wrong searching. Please try again.';
       });
     }
   }
 
-  String _messageFor(Object e) {
-    final text = e.toString();
-    if (text.contains('timeout')) return 'The search timed out.';
-    if (text.contains('network')) {
-      return 'No internet connection. You can still browse your saved books.';
-    }
-    if (text.contains('apiFailure')) {
-      return 'Google Books is unavailable right now. Try again shortly.';
-    }
-    if (text.contains('malformed')) {
-      return 'Unexpected response from Google Books.';
-    }
-    return 'Something went wrong searching. Please try again.';
-  }
+  /// Maps a typed provider failure to a sentence a reader can act on.
+  ///
+  /// Switches on the enum rather than matching `toString()`, which is a
+  /// formatting detail and changes whenever a message is reworded.
+  String _messageFor(GoogleBooksException e) => switch (e.kind) {
+    GoogleBooksErrorKind.timeout => 'The search timed out. Try again.',
+    GoogleBooksErrorKind.network =>
+      'No internet connection. You can still browse your saved books.',
+    GoogleBooksErrorKind.apiFailure =>
+      e.statusCode == 429
+          ? 'Google Books is rate limiting searches. Try again shortly.'
+          : 'Google Books is unavailable right now. Try again shortly.',
+    GoogleBooksErrorKind.apiKeyRequired =>
+      'Google Books API key is missing or invalid, or the Books API is not '
+          'enabled. Configure GOOGLE_BOOKS_API_KEY and restart Shelf.',
+    GoogleBooksErrorKind.quotaExceeded =>
+      'Google Books search quota is exhausted. Check the API key quota and '
+          'try again later.',
+    GoogleBooksErrorKind.malformed => 'Unexpected response from Google Books.',
+    GoogleBooksErrorKind.invalidQuery => 'That search looks incomplete.',
+    GoogleBooksErrorKind.notFound => 'No such book.',
+  };
 
   @override
   void dispose() {
@@ -160,7 +181,7 @@ class _SearchSheetState extends State<SearchSheet> {
                   : _error != null
                   ? _SearchError(
                       message: _error!,
-                      onRetry: () => _run(_lastQuery),
+                      onRetry: _canRetry ? () => _run(_lastQuery) : null,
                     )
                   : _results.isEmpty
                   ? _NoResults(searched: _searched)
@@ -194,7 +215,23 @@ class _SearchSheetState extends State<SearchSheet> {
                           },
                           onAdd: () async {
                             final added = await shelf.addBook(book);
-                            if (!added || !context.mounted) return;
+                            if (!context.mounted) return;
+                            if (!added) {
+                              // A refused add — most often because the book is
+                              // already shelved. Say so: a button that silently
+                              // does nothing is indistinguishable from a bug,
+                              // and the reader is left wondering whether it
+                              // worked.
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    shelf.lastFailureMessage ??
+                                        'That book could not be added.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             setState(() {});
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -231,9 +268,7 @@ class _ResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        vertical: AppSpacing.sm,
-      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: Image.network(
@@ -249,8 +284,14 @@ class _ResultTile extends StatelessWidget {
           ),
         ),
       ),
-      title: Text(book.title, style: AppTextStyles.titleMedium.copyWith(color: c.ink)),
-      subtitle: Text(book.author, style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary)),
+      title: Text(
+        book.title,
+        style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+      ),
+      subtitle: Text(
+        book.author,
+        style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+      ),
       onTap: onOpen,
       trailing: isAdded
           ? const _Tag(label: 'On shelf')
@@ -331,7 +372,7 @@ class _NoResults extends StatelessWidget {
 /// on a dead end.
 class _SearchError extends StatelessWidget {
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   const _SearchError({required this.message, required this.onRetry});
 
@@ -351,8 +392,10 @@ class _SearchError extends StatelessWidget {
               textAlign: TextAlign.center,
               style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            if (onRetry != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
           ],
         ),
       ),

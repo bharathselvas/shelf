@@ -1,0 +1,18 @@
+# Test configuration for the Shelf test suite.
+#
+# The default suite must stay hermetic: no sockets, no clock, no files that are
+# not checked in. Network-dependent tests therefore opt in by tag and are
+# skipped by default, so `flutter test` is deterministic and works offline.
+#
+#   # hermetic suite (the default)
+#   flutter test
+#
+#   # deliberate live-API contract tests
+#   flutter test --run-skipped \
+#     --dart-define=GOOGLE_BOOKS_API_KEY=<key> test/google_books_live_test.dart
+
+tags:
+  # Requires outbound internet. Skipped, never silently passed.
+  network:
+    # https://pub.dev/packages/test#tags
+    skip: "live network test — run with --run-skipped"

@@ -1,6 +1,6 @@
 /// A completed reading session: REAL reading activity on one shelf book.
 ///
-/// Pure domain value: no Flutter, SQLite, or Supabase imports.
+/// Pure domain value: no Flutter or storage imports.
 ///
 /// Invariants (validated in the constructor — an invalid session can never
 /// be constructed, so it can never be persisted or shown as history):

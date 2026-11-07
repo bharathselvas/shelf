@@ -28,7 +28,14 @@ class ShelfImportData {
     this.reviews = const [],
   });
 
-  final UserProfile profile;
+  /// The reader identity carried by the backup, or `null` when the file has
+  /// none.
+  ///
+  /// Nullable because a database whose profile row was never materialized (or
+  /// one cleared by an earlier import) exports `null` — and rejecting such a
+  /// file would mean the app could write a backup it then refuses to read. A
+  /// null profile means "leave the current identity alone", never "erase it".
+  final UserProfile? profile;
   final List<Book> books;
   final List<ShelfBook> shelf;
   final int readingGoal;

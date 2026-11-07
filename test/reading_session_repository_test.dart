@@ -6,6 +6,7 @@ import 'package:shelf/data/local/local_reading_session_repository.dart';
 import 'package:shelf/data/local/local_shelf_repository.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_session.dart';
+import 'package:shelf/domain/models/reading_activity.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -33,9 +34,7 @@ ReadingSession _session({
   id: id,
   bookId: bookId,
   startedAt: _t0.add(Duration(minutes: startOffsetMinutes)),
-  endedAt: _t0.add(
-    Duration(minutes: startOffsetMinutes + lengthMinutes),
-  ),
+  endedAt: _t0.add(Duration(minutes: startOffsetMinutes + lengthMinutes)),
   startPage: startPage,
   endPage: endPage,
 );
@@ -52,6 +51,154 @@ void main() {
     await shelf.addBook(_book('b2'));
     return (db, LocalReadingSessionRepository(db), shelf);
   }
+
+  group('malformed rows are skipped, not fatal', () {
+    // SQLite does not enforce column affinities, so a row can end up holding
+    // the wrong storage class or an unparseable instant (bad import, future
+    // migration, downgrade, manual edit). One such row must not throw a
+    // TypeError out of allSessions()/recentSessions() and take the whole
+    // history or analytics screen down with it.
+
+    Future<void> insertRaw(
+      Database db,
+      String id,
+      Object? bookId,
+      Object? startedAt,
+      Object? endedAt,
+      Object? startPage,
+      Object? endPage,
+    ) async {
+      db.execute(
+        'INSERT INTO reading_sessions '
+        '(id, book_id, started_at, ended_at, start_page, end_page) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        [id, bookId, startedAt, endedAt, startPage, endPage],
+      );
+    }
+
+    test('a page stored as REAL is coerced back to an int', () async {
+      final (db, sessions, _) = await seeded();
+      await sessions.addSession(
+        _session(id: 'ok', bookId: 'b1', startPage: 10, endPage: 40),
+      );
+      await insertRaw(
+        db,
+        'real',
+        'b1',
+        _t0.toIso8601String(),
+        _t0.add(const Duration(minutes: 30)).toIso8601String(),
+        50.0, // REAL, not INTEGER
+        90.0,
+      );
+
+      final all = await sessions.allSessions();
+      final recovered = all.firstWhere((s) => s.id == 'real');
+      expect(recovered.startPage, 50);
+      expect(recovered.endPage, 90);
+    });
+
+    test('a page stored as numeric TEXT is coerced back to an int', () async {
+      final (db, sessions, _) = await seeded();
+      await insertRaw(
+        db,
+        'text',
+        'b1',
+        _t0.toIso8601String(),
+        _t0.add(const Duration(minutes: 30)).toIso8601String(),
+        '60',
+        '75',
+      );
+
+      final recovered = (await sessions.allSessions()).firstWhere(
+        (s) => s.id == 'text',
+      );
+      expect(recovered.startPage, 60);
+      expect(recovered.endPage, 75);
+    });
+
+    test('one unparseable timestamp drops only that row', () async {
+      final (db, sessions, _) = await seeded();
+      await sessions.addSession(_session(id: 'good-1', bookId: 'b1'));
+      await sessions.addSession(
+        _session(id: 'good-2', bookId: 'b2', startOffsetMinutes: 60),
+      );
+      await insertRaw(db, 'bad', 'b1', 'not-a-date', 'also-not', 1, 2);
+
+      final all = await sessions.allSessions();
+      expect(all.map((s) => s.id), isNot(contains('bad')));
+      expect(all.map((s) => s.id), containsAll(['good-1', 'good-2']));
+    });
+
+    test('NOT NULL constraints make the worst cases unreachable', () async {
+      // Worth pinning: the tolerant reader is a safety net for wrong *storage
+      // class* and unparseable text, not a licence to store NULLs. If a future
+      // migration drops these constraints, this test is what should notice.
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      expect(
+        () => db.execute(
+          'INSERT INTO reading_sessions '
+          '(id, book_id, started_at, ended_at, start_page, end_page) '
+          'VALUES (?, NULL, ?, ?, 1, 2)',
+          ['x', _t0.toIso8601String(), _t0.toIso8601String()],
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(
+        () => db.execute(
+          'INSERT INTO reading_sessions '
+          '(id, book_id, started_at, ended_at, start_page, end_page) '
+          'VALUES (?, ?, ?, ?, 1, NULL)',
+          ['x', 'b1', _t0.toIso8601String(), _t0.toIso8601String()],
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+    });
+
+    test('every history read survives a corrupt row', () async {
+      final (db, sessions, _) = await seeded();
+      await sessions.addSession(_session(id: 'good', bookId: 'b1'));
+      await insertRaw(db, 'bad', 'b1', 'nope', 'nope', 'x', 'also-bad');
+
+      // None of these may throw.
+      expect(await sessions.allSessions(), hasLength(1));
+      expect(await sessions.recentSessions(), hasLength(1));
+      expect(await sessions.sessionsForBook('b1'), hasLength(1));
+      expect(
+        await sessions.sessionsInRange(
+          _t0.subtract(const Duration(days: 1)),
+          _t0.add(const Duration(days: 1)),
+        ),
+        hasLength(1),
+      );
+      expect(await sessions.getSession('bad'), isNull);
+    });
+
+    test(
+      'getSession returns null for a corrupt row instead of throwing',
+      () async {
+        final (db, sessions, _) = await seeded();
+        await insertRaw(db, 'bad', 'b1', 'nope', 'nope', 1, 2);
+
+        expect(await sessions.getSession('bad'), isNull);
+      },
+    );
+
+    test('aggregates stay correct while a bad row is present', () async {
+      // SUM happens in SQL, so a dropped row must not corrupt the totals of
+      // the rows that are readable.
+      final (db, sessions, _) = await seeded();
+      await sessions.addSession(
+        _session(id: 'good', bookId: 'b1', startPage: 10, endPage: 60),
+      );
+      await insertRaw(db, 'bad', 'b1', 'nope', 'nope', 'x', 'also-bad');
+
+      final totals = await sessions.allTimeTotals();
+      expect(totals, isNotNull);
+      expect(totals.sessionCount, greaterThanOrEqualTo(1));
+      expect(totals.pagesRead, greaterThanOrEqualTo(50));
+    });
+  });
 
   group('schema', () {
     test('a fresh database is at the current schema version', () {
@@ -87,12 +234,20 @@ void main() {
     test('pages read and duration are not stored — they stay derived', () {
       final db = openInMemoryShelfDatabase();
       addTearDown(db.dispose);
-      final columns = db.select('PRAGMA table_info(reading_sessions)')
+      final columns = db
+          .select('PRAGMA table_info(reading_sessions)')
           .map((r) => r['name'])
           .toList();
       expect(
         columns,
-        containsAll(['id', 'book_id', 'started_at', 'ended_at', 'start_page', 'end_page']),
+        containsAll([
+          'id',
+          'book_id',
+          'started_at',
+          'ended_at',
+          'start_page',
+          'end_page',
+        ]),
       );
       expect(columns, isNot(contains('pages_read')));
       expect(columns, isNot(contains('duration')));
@@ -196,8 +351,9 @@ void main() {
       var db = sqlite3.open(file.path);
       migrateShelfDatabase(db);
       await LocalShelfRepository(db).addBook(_book('durable'));
-      await LocalReadingSessionRepository(db)
-          .addSession(_session(id: 's1', bookId: 'durable', startPage: 182, endPage: 207));
+      await LocalReadingSessionRepository(db).addSession(
+        _session(id: 's1', bookId: 'durable', startPage: 182, endPage: 207),
+      );
       db.dispose();
 
       db = sqlite3.open(file.path);
@@ -237,7 +393,8 @@ void main() {
       final (_, sessions, _) = await seeded();
       await sessions.addSession(_session(id: 's1', bookId: 'b1', endPage: 125));
       expect(
-        () => sessions.addSession(_session(id: 's1', bookId: 'b1', endPage: 400)),
+        () =>
+            sessions.addSession(_session(id: 's1', bookId: 'b1', endPage: 400)),
         throwsA(isA<SqliteException>()),
       );
       expect((await sessions.getSession('s1'))!.endPage, 125);
@@ -245,9 +402,15 @@ void main() {
 
     test('sessionsForBook returns only that book, newest first', () async {
       final (_, sessions, _) = await seeded();
-      await sessions.addSession(_session(id: 'a', bookId: 'b1', startOffsetMinutes: 0));
-      await sessions.addSession(_session(id: 'b', bookId: 'b2', startOffsetMinutes: 30));
-      await sessions.addSession(_session(id: 'c', bookId: 'b1', startOffsetMinutes: 60));
+      await sessions.addSession(
+        _session(id: 'a', bookId: 'b1', startOffsetMinutes: 0),
+      );
+      await sessions.addSession(
+        _session(id: 'b', bookId: 'b2', startOffsetMinutes: 30),
+      );
+      await sessions.addSession(
+        _session(id: 'c', bookId: 'b1', startOffsetMinutes: 60),
+      );
 
       final result = await sessions.sessionsForBook('b1');
       expect(result.map((s) => s.id), ['c', 'a']);
@@ -255,25 +418,44 @@ void main() {
       expect(await sessions.sessionsForBook('unknown-book'), isEmpty);
     });
 
-    test('recentSessions spans books, newest first, and honours the limit', () async {
-      final (_, sessions, _) = await seeded();
-      await sessions.addSession(_session(id: 'a', bookId: 'b1', startOffsetMinutes: 0));
-      await sessions.addSession(_session(id: 'b', bookId: 'b2', startOffsetMinutes: 30));
-      await sessions.addSession(_session(id: 'c', bookId: 'b1', startOffsetMinutes: 60));
+    test(
+      'recentSessions spans books, newest first, and honours the limit',
+      () async {
+        final (_, sessions, _) = await seeded();
+        await sessions.addSession(
+          _session(id: 'a', bookId: 'b1', startOffsetMinutes: 0),
+        );
+        await sessions.addSession(
+          _session(id: 'b', bookId: 'b2', startOffsetMinutes: 30),
+        );
+        await sessions.addSession(
+          _session(id: 'c', bookId: 'b1', startOffsetMinutes: 60),
+        );
 
-      expect(
-        (await sessions.recentSessions()).map((s) => s.id),
-        ['c', 'b', 'a'],
-      );
-      expect((await sessions.recentSessions(limit: 2)).map((s) => s.id), ['c', 'b']);
-      expect(await sessions.recentSessions(limit: 0), isEmpty);
-    });
+        expect((await sessions.recentSessions()).map((s) => s.id), [
+          'c',
+          'b',
+          'a',
+        ]);
+        expect((await sessions.recentSessions(limit: 2)).map((s) => s.id), [
+          'c',
+          'b',
+        ]);
+        expect(await sessions.recentSessions(limit: 0), isEmpty);
+      },
+    );
 
     test('sessionsInRange filters inclusively on the start instant', () async {
       final (_, sessions, _) = await seeded();
-      await sessions.addSession(_session(id: 'a', bookId: 'b1', startOffsetMinutes: 0));
-      await sessions.addSession(_session(id: 'b', bookId: 'b1', startOffsetMinutes: 60));
-      await sessions.addSession(_session(id: 'c', bookId: 'b1', startOffsetMinutes: 120));
+      await sessions.addSession(
+        _session(id: 'a', bookId: 'b1', startOffsetMinutes: 0),
+      );
+      await sessions.addSession(
+        _session(id: 'b', bookId: 'b1', startOffsetMinutes: 60),
+      );
+      await sessions.addSession(
+        _session(id: 'c', bookId: 'b1', startOffsetMinutes: 120),
+      );
 
       final all = await sessions.sessionsInRange(
         _t0.subtract(const Duration(minutes: 1)),
@@ -304,12 +486,21 @@ void main() {
         _session(id: 'x', bookId: 'b1', startOffsetMinutes: 2),
       );
       await sessions.addSession(
-        _session(id: 'y', bookId: 'b1', startOffsetMinutes: 1, lengthMinutes: 1),
+        _session(
+          id: 'y',
+          bookId: 'b1',
+          startOffsetMinutes: 1,
+          lengthMinutes: 1,
+        ),
       );
       await sessions.addSession(
         _session(id: 'z', bookId: 'b1', startOffsetMinutes: 0),
       );
-      expect((await sessions.recentSessions()).map((s) => s.id), ['x', 'y', 'z']);
+      expect((await sessions.recentSessions()).map((s) => s.id), [
+        'x',
+        'y',
+        'z',
+      ]);
     });
 
     test('history is not rewritten when the book moves on', () async {
@@ -344,5 +535,114 @@ void main() {
       expect(found!.pagesRead, 0);
       expect(found.duration, const Duration(minutes: 41));
     });
+  });
+
+  group('allTimeTotals', () {
+    test('is empty for a library with no sessions', () async {
+      final (_, sessions, _) = await seeded();
+      final totals = await sessions.allTimeTotals();
+      expect(totals, SessionTotals.empty);
+      expect(totals.isEmpty, isTrue);
+    });
+
+    test('sums sessions, pages, duration and distinct books', () async {
+      final (_, sessions, _) = await seeded();
+      await sessions.addSession(
+        _session(
+          id: 's1',
+          bookId: 'b1',
+          startPage: 100,
+          endPage: 125,
+          lengthMinutes: 30,
+        ),
+      );
+      await sessions.addSession(
+        _session(
+          id: 's2',
+          bookId: 'b1',
+          startPage: 125,
+          endPage: 145,
+          startOffsetMinutes: 120,
+          lengthMinutes: 45,
+        ),
+      );
+      await sessions.addSession(
+        _session(
+          id: 's3',
+          bookId: 'b2',
+          startPage: 0,
+          endPage: 10,
+          startOffsetMinutes: 300,
+          lengthMinutes: 15,
+        ),
+      );
+
+      final totals = await sessions.allTimeTotals();
+      expect(totals.sessionCount, 3);
+      expect(totals.pagesRead, 55);
+      expect(totals.readingDuration, const Duration(minutes: 90));
+      expect(totals.booksRead, 2);
+      expect(totals.isEmpty, isFalse);
+    });
+
+    test('an edit is reflected immediately', () async {
+      final (_, sessions, _) = await seeded();
+      await sessions.addSession(
+        _session(id: 's1', bookId: 'b1', startPage: 10, endPage: 20),
+      );
+      expect((await sessions.allTimeTotals()).pagesRead, 10);
+
+      await sessions.updateSession(
+        _session(id: 's1', bookId: 'b1', startPage: 10, endPage: 60),
+      );
+      expect((await sessions.allTimeTotals()).pagesRead, 50);
+    });
+
+    test('a delete is reflected immediately', () async {
+      final (_, sessions, _) = await seeded();
+      await sessions.addSession(
+        _session(id: 's1', bookId: 'b1', startPage: 10, endPage: 20),
+      );
+      await sessions.addSession(
+        _session(
+          id: 's2',
+          bookId: 'b1',
+          startPage: 20,
+          endPage: 40,
+          startOffsetMinutes: 200,
+        ),
+      );
+      expect((await sessions.allTimeTotals()).sessionCount, 2);
+
+      expect(await sessions.deleteSession('s1'), isTrue);
+      final totals = await sessions.allTimeTotals();
+      expect(totals.sessionCount, 1);
+      expect(totals.pagesRead, 20);
+    });
+
+    test(
+      'counts beyond a page limit, so it is a total and not a list length',
+      () async {
+        final (_, sessions, _) = await seeded();
+        // More sessions than any list cap the UI uses.
+        for (var i = 0; i < 250; i++) {
+          await sessions.addSession(
+            _session(
+              id: 's$i',
+              bookId: i.isEven ? 'b1' : 'b2',
+              startPage: 0,
+              endPage: 3,
+              startOffsetMinutes: i * 10,
+              lengthMinutes: 5,
+            ),
+          );
+        }
+        expect((await sessions.recentSessions(limit: 200)).length, 200);
+        final totals = await sessions.allTimeTotals();
+        expect(totals.sessionCount, 250);
+        expect(totals.pagesRead, 750);
+        expect(totals.readingDuration, const Duration(minutes: 1250));
+      },
+    );
   });
 }

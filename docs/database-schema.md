@@ -1,71 +1,50 @@
-# Shelf V1 database schema
+# Local SQLite schema
 
-Minimal PostgreSQL contract for Shelf V1, derived field-by-field from
-`lib/domain/models/*`. Only what the current product uses.
+SQLite is Shelf's only persistence backend. The schema is defined and migrated
+in [`lib/data/local/local_database.dart`](../lib/data/local/local_database.dart);
+this document describes its current version, not a separate schema contract.
 
-```text
-auth.users (Supabase-managed)
-  │ 1:1, ON DELETE CASCADE
-  ▼
-profiles (id = auth.users.id)
-  │ 1:N, ON DELETE CASCADE
-  ▼
-user_books (PK user_id + book_id) ──N:1──► books (global catalogue)
-```
+## Database version
+
+Current version: **4** (`shelfSchemaVersion`).
+
+Migrations are additive and preserve existing reader data:
+
+- v1: books, shelf entries, profile, and settings
+- v2: additional book metadata
+- v3: reading sessions
+- v4: reading goals and per-book notes, bookmarks, quotes, and reviews
+
+SQLite foreign-key enforcement is enabled on each connection. Tables with
+book-owned records cascade-delete those records when a book is removed.
 
 ## Tables
 
-**profiles** — the reader. `id uuid PK → auth.users(id)`; `display_name`
-(non-null, default `'Reader'`), `avatar_url?`, `member_since?` (plain text,
-mirroring the all-string domain model — no fake date semantics);
-`created_at`/`updated_at` DB-managed.
+| Table | Purpose |
+| --- | --- |
+| `books` | Saved book metadata, including provider links and publication details |
+| `shelf_entries` | Shelf status and current page for each saved book |
+| `profiles` | Local reader display name and profile details |
+| `settings` | Local appearance and reading preferences |
+| `reading_sessions` | Start/end timestamps and page range for a reading session |
+| `reading_goals` | Yearly and monthly reading targets |
+| `book_notes` | Reader-authored notes, optionally associated with a page |
+| `bookmarks` | One bookmark per book and page |
+| `book_quotes` | Reader-entered quotes, optionally associated with a page |
+| `book_reviews` | A private local rating and review for a book |
 
-**books** — global catalogue, not user-owned. `id text PK` (domain IDs are
-strings; the domain carries no provider IDs, so no provider columns);
-`title`, `author`, `cover_url` (non-null, empty-string defaults);
-`synopsis?`; `genres text[]` (default `{}`); `page_count int ≥ 0`
-(domain permits unknown page counts as `0`); `created_at`. No `updated_at`
-(nothing may update catalogue rows).
+Database constraints enforce important invariants, including valid page ranges,
+positive goal targets, bookmark uniqueness, and review ratings from 1 to 5.
+Domain models also validate and normalize these values before persistence.
 
-**user_books** — one reader × one book. `user_id → profiles`,
-`book_id → books`, both `ON DELETE CASCADE`; `status reading_status`
-(`WANT_TO_READ`/`READING`/`FINISHED`, default `WANT_TO_READ`);
-`current_page ≥ 0`; `page_count ≥ 0` (per-row snapshot of the progress
-denominator the domain requires); `CHECK (current_page <= page_count)`;
-`PRIMARY KEY (user_id, book_id)` (duplicate adds impossible);
-`created_at`/`updated_at` DB-managed.
+## Data ownership and transfer
 
-## Ownership & RLS
+All rows belong to the local app installation; there are no user accounts,
+remote tables, or sync operations. Google Books is used only to discover book
+metadata. Once a reader adds a book, its metadata and all reader-created data
+are stored locally.
 
-- RLS enabled on all three tables.
-- `profiles`: authenticated users SELECT/INSERT/UPDATE own row only
-  (`auth.uid() = id`). Rows are created by the `on_auth_user_created`
-  trigger (`SECURITY DEFINER`, fixed `search_path`, copies no auth secrets).
-- `user_books`: authenticated users SELECT/INSERT/UPDATE/DELETE own rows
-  only (`auth.uid() = user_id`).
-- `books`: world-readable catalogue (`anon, authenticated` SELECT); **no**
-  client write policies.
-
-## Indexes
-
-- `(user_id, status)` on `user_books` (shelf tabs; the PK already covers
-  single-user lookups).
-- Trigram GIN on `books(title)` (case-insensitive catalogue search;
-  `pg_trgm` in `extensions` schema).
-
-## Applying migrations
-
-No Supabase project exists yet, so these have not been applied anywhere.
-When one does (Supabase Dashboard → SQL editor, or `supabase db push`
-against a linked project, in filename order):
-
-1. `supabase/migrations/20261004183031_create_shelf_schema.sql`
-2. `supabase/migrations/20261004183032_create_shelf_rls.sql`
-
-Then verify in **Table Editor / Authentication → Policies** that the three
-tables, the `reading_status` enum, and the eight policies exist.
-
-## Intentionally NOT in V1
-
-Sessions, streaks, goals, analytics, notes, reviews, social, provider IDs,
-acquisition dates, book `updated_at`, admin catalogue management.
+The versioned JSON transfer format is implemented in
+[`lib/data/transfer/shelf_transfer_service.dart`](../lib/data/transfer/shelf_transfer_service.dart).
+Imports are parsed and validated before replacing stored data in a transaction.
+Export files are plaintext and should be handled as private data.

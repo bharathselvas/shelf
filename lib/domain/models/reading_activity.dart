@@ -150,6 +150,54 @@ class MonthlyReadingStats {
   int get monthNumber => month.month;
 }
 
+/// Totals over an arbitrary session range, computed by a single `SUM`/`COUNT`
+/// in storage rather than by loading rows into Dart.
+///
+/// Exists so no screen has to fake a total by counting a truncated page of
+/// results. "1,000 sessions" must mean 1,000, not "however many fit in the last
+/// 200 rows we happened to load".
+class SessionTotals {
+  final int sessionCount;
+  final int pagesRead;
+  final Duration readingDuration;
+
+  /// Distinct books with at least one session counted here. For a whole-library
+  /// total this is every book ever read; for a range it is that range's books.
+  final int booksRead;
+
+  const SessionTotals({
+    this.sessionCount = 0,
+    this.pagesRead = 0,
+    this.readingDuration = Duration.zero,
+    this.booksRead = 0,
+  });
+
+  static const SessionTotals empty = SessionTotals();
+
+  bool get isEmpty => sessionCount == 0;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionTotals &&
+      other.sessionCount == sessionCount &&
+      other.pagesRead == pagesRead &&
+      other.readingDuration == readingDuration &&
+      other.booksRead == booksRead;
+
+  @override
+  int get hashCode => Object.hash(
+    sessionCount,
+    pagesRead,
+    readingDuration,
+    booksRead,
+  );
+
+  @override
+  String toString() =>
+      'SessionTotals(sessions: $sessionCount, pages: $pagesRead, '
+      'time: ${readingDuration.inMinutes}m, books: $booksRead)';
+}
+
 /// The aggregate a period summary shows: counts, durations and their averages.
 class ReadingSummary {
   final int sessionCount;

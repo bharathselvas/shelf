@@ -80,7 +80,7 @@ class _StepButton extends StatelessWidget {
       child: IconButton(
         onPressed: onTap,
         iconSize: 18,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         padding: EdgeInsets.zero,
         icon: Container(
           width: 32,

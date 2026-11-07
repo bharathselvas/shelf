@@ -110,6 +110,11 @@ class _ActiveSessionCard extends StatelessWidget {
     );
   }
 
+  /// A label/value row inside the active-session card.
+  ///
+  /// Uses the `primaryContainer` ink pair, not the page-level `inkSecondary`/
+  /// `ink`: these rows sit on a tinted container, and borrowing the page tokens
+  /// put body-coloured grey on a lavender fill at 4.19:1.
   static Widget _detail(String label, String value) => Builder(
     builder: (context) {
       final c = context.c;
@@ -119,7 +124,9 @@ class _ActiveSessionCard extends StatelessWidget {
           children: [
             Text(
               label,
-              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: c.onPrimaryContainerMuted,
+              ),
             ),
             const Spacer(),
             Flexible(
@@ -128,7 +135,7 @@ class _ActiveSessionCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: c.ink,
+                  color: c.onPrimaryContainer,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -144,7 +151,10 @@ class _ActiveSessionCard extends StatelessWidget {
     final ended = await shelf.endReadingSession();
     if (!ended) {
       // Nothing was saved — surface the reason instead of implying success.
-      final message = shelf.lastError?.toString() ??
+      // `lastFailureMessage`, not `lastError?.toString()`: the start button
+      // below already uses it, and reading `lastError` directly is how a raw
+      // SQLite exception would end up in a snackbar.
+      final message = shelf.lastFailureMessage ??
           'The reading session could not be saved.';
       messenger.showSnackBar(SnackBar(content: Text(message)));
       return;
@@ -204,7 +214,10 @@ class _StartSessionButton extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     final started = await shelf.startReadingSession(bookId);
     if (!started) {
-      final message = shelf.lastError?.toString() ??
+      // `lastFailureMessage` renders a specific validation reason in plain
+      // language, and falls back to a translated repository error. It never
+      // shows a raw driver message.
+      final message = shelf.lastFailureMessage ??
           'A reading session could not be started.';
       messenger.showSnackBar(SnackBar(content: Text(message)));
       return;

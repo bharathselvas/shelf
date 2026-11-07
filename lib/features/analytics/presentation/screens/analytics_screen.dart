@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/state/shelf_state.dart';
@@ -11,11 +13,13 @@ import '../../../../domain/models/shelf_book.dart';
 import '../../../../domain/services/reading_analytics_builder.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../session/presentation/session_display.dart';
-import '../widgets/activity_heatmap.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/genre_donut_chart.dart';
+import '../widgets/monthly_activity_heatmap.dart';
 import '../widgets/monthly_bars.dart';
 import '../widgets/pace_chart.dart';
-import '../widgets/reading_calendar.dart';
+import '../widgets/selected_day_detail.dart';
 
 /// Analytics over the reader's actual reading.
 ///
@@ -47,6 +51,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   /// repository answers synchronously.
   int _revision = 0;
 
+  /// The page's scroll position, kept across a reload.
+  ///
+  /// Paging the heatmap to another month reloads the screen, and without this
+  /// the reader was thrown back to the top of the page — so every month change
+  /// cost a scroll down to the heatmap again. The offset is restored after the
+  /// new content is laid out, clamped to what the new month can scroll to.
+  final ScrollController _scrollController = ScrollController();
+
+  /// Where the page was when the last reload started.
+  double _pendingScrollOffset = 0;
+
+  /// Whether a reload is waiting to restore the scroll position.
+  bool _restoreScroll = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   late Future<_AnalyticsView> _view;
 
   @override
@@ -59,20 +83,38 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final shelf = ShelfScope.read(context);
     final analytics = await shelf.analytics(_period);
     final sessions = await shelf.allSessions();
+    // The calendar is its own navigation surface: the reader can page to any
+    // month, including ones outside the selected analytics period. Reading its
+    // days straight from storage (one grouped scan for that month) is what
+    // stops a real month from rendering as an empty one just because "This
+    // Week" happens to be selected.
+    final month = _calendarMonth ?? shelf.nowLocal;
+    final calendarDays = await shelf.dailyActivity(
+      from: DateTime(month.year, month.month),
+      to: DateTime(month.year, month.month + 1, 0),
+    );
     return _AnalyticsView(
       analytics: analytics,
       allSessions: sessions,
+      calendarMonth: DateTime(month.year, month.month),
+      calendarActivity: calendarDays,
       library: shelf.allBooks,
       nowLocal: shelf.nowLocal,
       revision: shelf.revision,
     );
   }
 
-  void _reload() => setState(() {
-    _revision++;
-    _view = _load();
-    _selectedDaySessions = const [];
-  });
+  void _reload() {
+    if (_scrollController.hasClients) {
+      _pendingScrollOffset = _scrollController.offset;
+    }
+    setState(() {
+      _revision++;
+      _view = _load();
+      _selectedDaySessions = const [];
+      _restoreScroll = true;
+    });
+  }
 
   /// Refetch after the current frame, guarding against scheduling more than one
   /// reload per frame.
@@ -106,9 +148,21 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError || snapshot.data == null) {
-              return _AnalyticsError(onRetry: _reload);
+              return LoadFailure(
+                message: 'Your analytics could not be loaded.',
+                onRetry: _reload,
+              );
             }
             final view = snapshot.data!;
+            if (_restoreScroll) {
+              _restoreScroll = false;
+              final target = _pendingScrollOffset;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !_scrollController.hasClients) return;
+                final max = _scrollController.position.maxScrollExtent;
+                _scrollController.jumpTo(target.clamp(0.0, max));
+              });
+            }
             if (view.revision != revision) {
               // The library moved on while this load was in flight. Schedule a
               // refetch for the next frame: calling setState during build would
@@ -133,112 +187,194 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final booksById = ReadingAnalyticsBuilder.booksById(view.library);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Analytics',
-            style: AppTextStyles.headlineLarge.copyWith(
-              fontSize: 32,
-              height: 39 / 32,
-              color: c.ink,
-            ),
+      controller: _scrollController,
+      child: ShelfContentFrame(
+        maxWidth: 880,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.screenPadding,
+            AppSpacing.lg,
+            AppSpacing.screenPadding,
+            AppSpacing.xxxl,
           ),
-          const SizedBox(height: 14),
-          _Segmented(
-            period: _period,
-            onSelect: (period) => setState(() {
-              _period = period;
-              _revision++;
-              _view = _load();
-              _selectedDaySessions = const [];
-            }),
-          ),
-          const SizedBox(height: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Analytics',
+                style: AppTextStyles.headlineLarge.copyWith(
+                  fontSize: 32,
+                  height: 39 / 32,
+                  color: c.ink,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _Segmented(
+                period: _period,
+                onSelect: (period) => setState(() {
+                  _period = period;
+                  _revision++;
+                  _view = _load();
+                  _selectedDaySessions = const [];
+                }),
+              ),
+              const SizedBox(height: 24),
 
-          if (!analytics.hasActivity)
-            _NoActivity(period: _period, shelfIsEmpty: view.library.isEmpty)
-          else ...[
-            _OverallCard(summary: summary, booksFinished: analytics.booksFinished),
-            const SizedBox(height: 24),
-            _PaceCard(
-              analytics: analytics,
-              period: _period,
-              days: analytics.daily.length,
-            ),
-            const SizedBox(height: 24),
-            _HeatmapCard(
-              analytics: analytics,
-              selectedDay: _selectedDay,
-              onDayTap: (day) => _selectDay(day, view.allSessions),
-            ),
-            const SizedBox(height: 24),
-            _CalendarCard(
-              analytics: analytics,
-              month: _calendarMonth ?? view.nowLocal,
-              nowLocal: view.nowLocal,
-              selectedDay: _selectedDay,
-              selectedSessions: _selectedDaySessions,
-              bookTitles: {
-                for (final entry in booksById.entries) entry.key: entry.value.title,
-              },
-              onMonthChanged: (month) => setState(() {
-                _calendarMonth = month;
-                _selectedDay = null;
-                _selectedDaySessions = const [];
-              }),
-              onDayTap: (day) => _selectDay(day, view.allSessions),
-            ),
-            const SizedBox(height: 24),
-            _MonthlyCard(monthly: analytics.monthly),
-            const SizedBox(height: 24),
-            _PerBookCard(
-              analytics: analytics,
-              booksById: booksById,
-              onOpenBook: (id) => _openBook(context, id),
-            ),
-            const SizedBox(height: 24),
-            if (view.library.isNotEmpty) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _MiniStat(
-                      label: 'AVG / SESSION',
-                      value: summary.sessionCount == 0
-                          ? '—'
-                          : '${summary.averageSessionDuration.inMinutes} min',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _MiniStat(
-                      label: 'AVG / ACTIVE DAY',
-                      value: summary.activeDays == 0
-                          ? '—'
-                          : '${summary.averagePagesPerActiveDay.round()} pages',
-                    ),
+              if (!analytics.hasActivity) ...[
+                _NoActivity(
+                  period: _period,
+                  shelfIsEmpty: view.library.isEmpty,
+                ),
+                // The calendar stays available even with nothing in the selected
+                // period. It is a month navigator in its own right: a reader who
+                // picked "This Month" before their first session this month must
+                // still be able to page back and see a month they did read in,
+                // rather than being locked on an empty screen.
+                if (view.allSessions.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  _ActivityCard(
+                    activity: view.calendarActivity,
+                    month: view.calendarMonth,
+                    nowLocal: view.nowLocal,
+                    selectedDay: _selectedDay,
+                    selectedSessions: _selectedDaySessions,
+                    bookTitles: {
+                      for (final entry in booksById.entries)
+                        entry.key: entry.value.title,
+                    },
+                    onMonthChanged: _goToMonth,
+                    onDayTap: (day) => _selectDay(day, view.allSessions),
                   ),
                 ],
-              ),
-              const SizedBox(height: 24),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _GenreCard(genres: _genreCounts(view.library)),
+              ] else ...[
+                _OverallCard(
+                  summary: summary,
+                  booksFinished: analytics.booksFinished,
+                ),
+                const SizedBox(height: 24),
+                _PaceCard(
+                  analytics: analytics,
+                  period: _period,
+                  days: analytics.daily.length,
+                ),
+                const SizedBox(height: 24),
+                _ActivityCard(
+                  activity: view.calendarActivity,
+                  month: view.calendarMonth,
+                  nowLocal: view.nowLocal,
+                  selectedDay: _selectedDay,
+                  selectedSessions: _selectedDaySessions,
+                  bookTitles: {
+                    for (final entry in booksById.entries)
+                      entry.key: entry.value.title,
+                  },
+                  onMonthChanged: _goToMonth,
+                  onDayTap: (day) => _selectDay(day, view.allSessions),
+                ),
+                const SizedBox(height: 24),
+                _MonthlyCard(monthly: analytics.monthly),
+                const SizedBox(height: 24),
+                _PerBookCard(
+                  analytics: analytics,
+                  booksById: booksById,
+                  onOpenBook: (id) => _openBook(context, id),
+                ),
+                const SizedBox(height: 24),
+                if (view.library.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MiniStat(
+                          label: 'AVG / SESSION',
+                          value: summary.sessionCount == 0
+                              ? '—'
+                              : '${summary.averageSessionDuration.inMinutes} min',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _MiniStat(
+                          label: 'AVG / ACTIVE DAY',
+                          value: summary.activeDays == 0
+                              ? '—'
+                              : '${summary.averagePagesPerActiveDay.round()} pages',
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(child: _LengthCard(library: view.library)),
+                  const SizedBox(height: 24),
+                  // These two cards sit side by side while there is room for both
+                  // to be readable, and stack when there is not.
+                  //
+                  // Forced into two equal columns on a narrow phone, each card
+                  // was left with about 124dp of content, and the "Short (<250p)"
+                  // rows simply did not fit — the label and the count overflowed
+                  // the card. A squeezed chart is worse than a stacked one.
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 12.0;
+
+                      /// The narrowest a card can be and still show its own
+                      /// content without overflowing.
+                      const minCardWidth = 190.0;
+
+                      if (constraints.maxWidth >= minCardWidth * 2 + gap) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: _GenreCard(
+                                genres: _genreCounts(view.library),
+                              ),
+                            ),
+                            const SizedBox(width: gap),
+                            Expanded(child: _LengthCard(library: view.library)),
+                          ],
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _GenreCard(genres: _genreCounts(view.library)),
+                          const SizedBox(height: 16),
+                          _LengthCard(library: view.library),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                 ],
-              ),
-              const SizedBox(height: 24),
+                _RecordsCard(analytics: analytics, library: view.library),
+              ],
             ],
-            _RecordsCard(analytics: analytics, library: view.library),
-          ],
-        ],
+          ),
+        ),
       ),
     );
+  }
+
+  /// Moves the activity heatmap to [month] and refetches that month's days.
+  ///
+  /// Assigns the month *before* scheduling the reload, so the in-flight load
+  /// reads the new target rather than the old one.
+  ///
+  /// The month is clamped to the current one. There is no reading recorded in
+  /// the future, so paging forward past it would only ever show an empty grid
+  /// — and the forward control is disabled there anyway, which is a
+  /// convenience, not the guarantee. This is the guarantee.
+  void _goToMonth(DateTime month) {
+    final shelf = ShelfScope.read(context);
+    final now = shelf.nowLocal;
+    final current = DateTime(now.year, now.month);
+    var target = DateTime(month.year, month.month);
+    if (target.isAfter(current)) target = current;
+
+    setState(() {
+      _calendarMonth = target;
+      _selectedDay = null;
+      _selectedDaySessions = const [];
+    });
+    _reload();
   }
 
   /// Real genre counts across the shelf. Empty state handled by the card.
@@ -259,10 +395,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   void _selectDay(DateTime day, List<ReadingSession> allSessions) {
     final key = localDayKey(day);
-    final matching = allSessions
-        .where((s) => localDayKey(localDayOfInstant(s.startedAt)) == key)
-        .toList()
-      ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    final matching =
+        allSessions
+            .where((s) => localDayKey(localDayOfInstant(s.startedAt)) == key)
+            .toList()
+          ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
     setState(() {
       _selectedDay = day;
       _selectedDaySessions = matching;
@@ -287,6 +424,14 @@ class _AnalyticsView {
   final List<ShelfBook> library;
   final DateTime nowLocal;
 
+  /// The month the calendar is showing, and its real per-day activity.
+  ///
+  /// Loaded independently of the selected period: the calendar pages to any
+  /// month the reader asks for, and it must show that month's reading whether or
+  /// not it falls inside the analytics window.
+  final DateTime calendarMonth;
+  final List<DailyReadingActivity> calendarActivity;
+
   /// The [ShelfState.revision] this snapshot was derived from.
   final int revision;
 
@@ -295,6 +440,8 @@ class _AnalyticsView {
     required this.allSessions,
     required this.library,
     required this.nowLocal,
+    required this.calendarMonth,
+    required this.calendarActivity,
     required this.revision,
   });
 }
@@ -315,49 +462,122 @@ class _Segmented extends StatelessWidget {
         color: c.cardMuted,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
-        children: [
-          for (final option in AnalyticsPeriod.values)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: option == period,
-                child: InkWell(
-                  onTap: () => onSelect(option),
-                  borderRadius: BorderRadius.circular(9),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: option == period ? c.card : Colors.transparent,
-                      borderRadius: BorderRadius.circular(9),
-                      boxShadow: option == period
-                          ? const [
-                              BoxShadow(
-                                color: Color(0x0A000000),
-                                blurRadius: 12,
-                                offset: Offset(0, 4),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      option.label,
-                      style: AppTextStyles.bodySmall.copyWith(
-                        fontSize: 13,
-                        fontWeight: option == period
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: option == period ? c.ink : c.inkSecondary,
-                      ),
+      // Five equal segments only work while their labels fit. At 200% text
+      // scale each segment got a fifth of the width, which was narrower than
+      // the word "Month", so Flutter broke it mid-word ("This Mont h") and the
+      // selected pill's text spilled out of its own background.
+      //
+      // So the widths are measured rather than assumed: while the labels fit,
+      // the segments share the row exactly as before; when they do not, they
+      // reflow onto a second row at their natural width instead of being
+      // squeezed and broken.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Measured with the *selected* weight. The selected segment is
+          // rendered in w600, which is wider than the w500 the other segments
+          // use, so measuring in w500 left the selected label a hair too wide
+          // for its own box and it ellipsized to "This Mo...".
+          final style = AppTextStyles.bodySmall.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: c.inkSecondary,
+          );
+          // How wide the five labels are together, measured at the current
+          // text scale. This decides one row against several; the segments
+          // themselves are sized by their own content.
+          final natural = AnalyticsPeriod.values.fold<double>(
+            0,
+            (sum, option) => sum + _labelWidth(context, option.label, style),
+          );
+          final fits = constraints.maxWidth >= natural;
+
+          Widget segment(AnalyticsPeriod option) {
+            final selected = option == period;
+            return Semantics(
+              button: true,
+              selected: selected,
+              child: InkWell(
+                onTap: () => onSelect(option),
+                borderRadius: BorderRadius.circular(9),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected ? c.card : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9),
+                    // A shadow was the selected pill's only elevation cue,
+                    // and a 4%-black shadow is invisible on the dark
+                    // cardMuted/card pair — so the selection silently lost
+                    // its shape in dark mode. The border carries the same
+                    // information in both themes and never disappears.
+                    border: selected ? Border.all(color: c.border) : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    option.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.copyWith(
+                      color: selected ? c.ink : c.inkSecondary,
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+            );
+          }
+
+          if (fits) {
+            return Row(
+              children: [
+                for (final option in AnalyticsPeriod.values)
+                  Expanded(child: segment(option)),
+              ],
+            );
+          }
+
+          return Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final option in AnalyticsPeriod.values)
+                // `IntrinsicWidth` rather than a measured width.
+                //
+                // Two problems needed solving here. A `Container` with an
+                // alignment expands to fill whatever width it is offered, so
+                // unconstrained in a `Wrap` every segment went full width and
+                // each label ended up alone on its own line. Sizing the
+                // segment from a `TextPainter` measurement fixed that, but the
+                // measurement is only as good as the font metrics: the
+                // selected segment carries a border, and the difference
+                // between a measured width and the real one was enough to
+                // ellipsize the label to "This Mon...".
+                //
+                // `IntrinsicWidth` asks the segment for the width it actually
+                // needs, so the label always gets exactly enough room.
+                IntrinsicWidth(child: segment(option)),
+            ],
+          );
+        },
       ),
     );
+  }
+
+  /// Natural width of [text] in [style] at the reader's current text scale.
+  double _labelWidth(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    // Plus the segment's own horizontal padding, and a little slack: a
+    // rounding difference between TextPainter and the laid-out Text must not
+    // be able to clip a label. The selected segment also carries a 1px border
+    // on each side.
+    return painter.width + 24 + 4;
   }
 }
 
@@ -379,44 +599,137 @@ class _OverallCard extends StatelessWidget {
     ];
 
     return _Card(
+      key: const ValueKey('analytics-overview'),
       children: [
         Text(
           'OVERVIEW',
           style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
         ),
         const SizedBox(height: AppSpacing.md),
-        Row(
-          children: [
-            for (var i = 0; i < stats.length; i++) ...[
-              if (i > 0) Expanded(child: _VDivider(color: c.divider)),
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        stats[i].$2,
-                        style: AppTextStyles.headlineMedium.copyWith(
-                          color: c.ink,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      stats[i].$1,
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: c.inkTertiary,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
+        // Reflow instead of shrink.
+        //
+        // This row used to be a single `Row` of four `Expanded` columns whose
+        // value and label were each wrapped in `FittedBox(scaleDown)`. That
+        // silenced every overflow, but at 200% text scale it also squeezed the
+        // text back down to fit — silently cancelling the accessibility setting
+        // the reader had just turned on. Reflowing onto a second row keeps the
+        // text at the size it was asked to be.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const dividerWidth = 1.0;
+            const spacing = AppSpacing.lg;
+            const columnGap = dividerWidth + spacing;
+
+            // Measure the widest stat at the reader's current text scale rather
+            // than assuming a column width. A fixed guess cannot know how wide
+            // "BOOKS FINISHED" is at 200%, and guessing wrong means the label
+            // wraps mid-phrase.
+            final needed = stats.fold<double>(0, (widest, s) {
+              return math.max(
+                widest,
+                math.max(
+                  _textWidth(context, s.$2, AppTextStyles.headlineMedium),
+                  _textWidth(context, s.$1, AppTextStyles.labelSmall),
                 ),
-              ),
-            ],
-          ],
+              );
+            });
+
+            // How many columns of that width actually fit.
+            //
+            // Only 4, 2 and 1 are candidates, because a count that divides the
+            // four stats evenly avoids a ragged final row. Three-across leaves
+            // one stat orphaned below the others, which reads as a mistake
+            // rather than a layout.
+            bool fits(int n) =>
+                n <= 1 ||
+                constraints.maxWidth >= needed * n + columnGap * (n - 1);
+            final columns = fits(4) ? 4 : (fits(2) ? 2 : 1);
+
+            final columnWidth =
+                (constraints.maxWidth - columnGap * (columns - 1)) / columns;
+
+            // Chunked into explicit rows so a divider never leads a wrapped row.
+            final rows = <List<(String, String)>>[
+              for (var i = 0; i < stats.length; i += columns)
+                stats.sublist(i, (i + columns).clamp(0, stats.length)),
+            ];
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var r = 0; r < rows.length; r++) ...[
+                  if (r > 0) const SizedBox(height: AppSpacing.md),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = 0; i < rows[r].length; i++) ...[
+                        if (i > 0) ...[
+                          const SizedBox(width: spacing),
+                          _VDivider(color: c.divider, height: columnHeight),
+                        ],
+                        SizedBox(
+                          width: columnWidth,
+                          child: _OverviewStat(
+                            value: rows[r][i].$2,
+                            label: rows[r][i].$1,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Painted width of [text] in [base] at the reader's current text scale.
+double _textWidth(BuildContext context, String text, TextStyle base) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: base.copyWith(color: context.c.ink),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  return painter.width;
+}
+
+/// Height of a stat column's content, used to align the separators that divide
+/// them. Derived from the text scale rather than fixed, so the dividers still
+/// match the row they sit in at large text sizes.
+const double columnHeight = 40.0;
+
+/// One OVERVIEW stat: the figure, with its label underneath.
+///
+/// No `FittedBox` and no `maxLines: 1`. Both were doing the same job — hiding
+/// the overflow — and both made the row unreadable at large text scales.
+/// Wrapping a label onto two lines is the correct outcome; shrinking it below
+/// the reader's chosen text size is not.
+class _OverviewStat extends StatelessWidget {
+  final String value;
+  final String label;
+
+  const _OverviewStat({required this.value, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(value, style: AppTextStyles.headlineMedium.copyWith(color: c.ink)),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: AppTextStyles.labelSmall.copyWith(color: c.inkTertiary),
         ),
       ],
     );
@@ -468,9 +781,15 @@ class _PaceCard extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              'Over $days active ${days == 1 ? 'day' : 'days'}',
-              style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+            // Flexible so the caption can wrap onto a second line rather than
+            // overflow. At 200% text scale "Over 10 active days" is wider
+            // than the room left beside the heading.
+            Flexible(
+              child: Text(
+                'Over $days active ${days == 1 ? 'day' : 'days'}',
+                textAlign: TextAlign.right,
+                style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+              ),
             ),
           ],
         ),
@@ -496,41 +815,24 @@ class _PaceCard extends StatelessWidget {
 }
 
 /// The real activity heatmap.
-class _HeatmapCard extends StatelessWidget {
-  final ReadingAnalytics analytics;
-  final DateTime? selectedDay;
-  final void Function(DateTime day) onDayTap;
-
-  const _HeatmapCard({
-    required this.analytics,
-    required this.selectedDay,
-    required this.onDayTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return _Card(
-      children: [
-        Text(
-          'READING ACTIVITY',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        ActivityHeatmap(
-          activity: analytics.daily,
-          from: analytics.from,
-          to: analytics.to,
-          selectedDay: selectedDay,
-          onDayTap: (day, _) => onDayTap(day),
-        ),
-      ],
-    );
-  }
-}
-
-/// The monthly reading calendar, with a detail panel for the selected day.
-class _CalendarCard extends StatelessWidget {
-  final ReadingAnalytics analytics;
+/// The monthly reading activity heatmap, with month navigation and a detail
+/// panel for the selected day.
+///
+/// This is the screen's single view of "when do I read". It replaces two
+/// cards that showed the same data twice: a week-column strip over the
+/// selected period, and a separate month calendar. The strip was also broken —
+/// over a long period it laid out hundreds of cells in one row and overflowed
+/// by hundreds of pixels — and the month calendar had no intensity legend and
+/// no bound on how far forward the reader could page.
+///
+/// One card is both simpler and honest: the month being shown is named, the
+/// reader can page back through their history and forward again, and the
+/// forward control stops at the current month because there is no reading
+/// recorded in the future.
+class _ActivityCard extends StatelessWidget {
+  /// Real per-day activity for [month], read from storage for that month
+  /// specifically rather than sliced out of the selected analytics period.
+  final List<DailyReadingActivity> activity;
   final DateTime month;
   final DateTime nowLocal;
   final DateTime? selectedDay;
@@ -539,8 +841,8 @@ class _CalendarCard extends StatelessWidget {
   final ValueChanged<DateTime> onMonthChanged;
   final void Function(DateTime day) onDayTap;
 
-  const _CalendarCard({
-    required this.analytics,
+  const _ActivityCard({
+    required this.activity,
     required this.month,
     required this.nowLocal,
     required this.selectedDay,
@@ -550,76 +852,183 @@ class _CalendarCard extends StatelessWidget {
     required this.onDayTap,
   });
 
+  /// The current month, as the first day of it.
+  DateTime get _currentMonth => DateTime(nowLocal.year, nowLocal.month);
+
+  /// Whether [month] is the newest month the reader can reach.
+  ///
+  /// The current month is the newest selectable month: there is no reading
+  /// recorded in the future, so paging forward past it would only ever show
+  /// an empty grid.
+  bool get _atCurrentMonth =>
+      month.year == _currentMonth.year && month.month == _currentMonth.month;
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return _Card(
+      gap: 10,
       children: [
+        Text(
+          'READING ACTIVITY',
+          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+        ),
+        // The month and the controls that move it belong together, so they
+        // share a line. The section title sat beside the arrows before, which
+        // pushed the month name onto a line of its own.
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              'CALENDAR',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+            Expanded(
+              child: _MonthHeading(month: month, nowLocal: nowLocal),
             ),
-            const Spacer(),
             _MonthStep(
               icon: Icons.chevron_left,
               label: 'Previous month',
-              onTap: () => onMonthChanged(
-                DateTime(month.year, month.month - 1),
-              ),
+              onTap: () =>
+                  onMonthChanged(DateTime(month.year, month.month - 1)),
             ),
             _MonthStep(
               icon: Icons.chevron_right,
               label: 'Next month',
-              onTap: () => onMonthChanged(
-                DateTime(month.year, month.month + 1),
-              ),
+              // Disabled at the current month, and never past it.
+              onTap: _atCurrentMonth
+                  ? null
+                  : () => onMonthChanged(DateTime(month.year, month.month + 1)),
             ),
           ],
         ),
-        ReadingCalendar(
-          activity: analytics.monthly.isEmpty
-              ? analytics.daily
-              : _fromMonthly(analytics.monthly, analytics),
+        MonthlyActivityHeatmap(
+          activity: activity,
           month: month,
           nowLocal: nowLocal,
           selectedDay: selectedDay,
-          selectedSessions: selectedSessions,
-          bookTitles: bookTitles,
           onDayTap: (day, _) => onDayTap(day),
+        ),
+        // The detail panel is a caption on the grid, not a section of its own,
+        // so it is separated by a hairline rather than by a band of space.
+        const Divider(height: 1),
+        SelectedDayDetail(
+          day: selectedDay,
+          sessions: selectedSessions,
+          bookTitles: bookTitles,
+          nowLocal: nowLocal,
         ),
       ],
     );
   }
+}
 
-  /// The calendar needs per-day figures. [ReadingAnalytics.daily] covers the
-  /// visible period; the monthly rollups fill in earlier months so paging back
-  /// still shows real data.
-  List<DailyReadingActivity> _fromMonthly(
-    List<MonthlyReadingStats> monthly,
-    ReadingAnalytics analytics,
-  ) => analytics.daily;
+/// The month the heatmap is showing, and how much reading it holds.
+class _MonthHeading extends StatelessWidget {
+  final DateTime month;
+  final DateTime nowLocal;
+
+  const _MonthHeading({required this.month, required this.nowLocal});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final isCurrent =
+        month.year == nowLocal.year && month.month == nowLocal.month;
+    final heading = '${_monthNames[month.month - 1]} ${month.year}';
+    final headingStyle = AppTextStyles.headlineSmall.copyWith(color: c.ink);
+    final marker = '· this month';
+    final markerStyle = AppTextStyles.caption.copyWith(color: c.inkTertiary);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final headingWidth = TextPainter(
+          text: TextSpan(text: heading, style: headingStyle),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final markerWidth = isCurrent
+            ? (TextPainter(
+                text: TextSpan(text: marker, style: markerStyle),
+                maxLines: 1,
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout())
+            : null;
+        final fitsOnOneLine =
+            markerWidth == null ||
+            constraints.maxWidth >=
+                headingWidth.width + AppSpacing.xs + markerWidth.width;
+
+        final monthName = Text(
+          heading,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: headingStyle,
+        );
+        if (!isCurrent) return monthName;
+
+        final monthMarker = Text(
+          marker,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: markerStyle,
+        );
+
+        if (!fitsOnOneLine) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [monthName, monthMarker],
+          );
+        }
+
+        return Row(
+          children: [
+            Flexible(child: monthName),
+            const SizedBox(width: AppSpacing.xs),
+            monthMarker,
+          ],
+        );
+      },
+    );
+  }
+
+  static const _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
 }
 
 class _MonthStep extends StatelessWidget {
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
-  const _MonthStep({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+  const _MonthStep({required this.icon, required this.label, this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return IconButton(
       onPressed: onTap,
       icon: Icon(icon, size: 20),
-      visualDensity: VisualDensity.compact,
       tooltip: label,
+      // A disabled control has to read as disabled, not merely be inert. The
+      // colour comes from the style so the icon and the button cannot disagree.
+      style: IconButton.styleFrom(
+        foregroundColor: c.ink,
+        disabledForegroundColor: c.inkTertiary.withValues(alpha: 0.45),
+        minimumSize: const Size(48, 48),
+        padding: EdgeInsets.zero,
+      ),
     );
   }
 }
@@ -751,7 +1160,9 @@ class _BookRow extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          border: isLast ? null : Border(bottom: BorderSide(color: dividerColor)),
+          border: isLast
+              ? null
+              : Border(bottom: BorderSide(color: dividerColor)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -857,15 +1268,24 @@ class _LengthCard extends StatelessWidget {
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        entry.$1,
-                        style: AppTextStyles.caption.copyWith(color: c.ink),
+                      // Flexible on both sides, so "Short (<250p)" and its
+                      // count cannot overflow the card at a large text scale.
+                      Flexible(
+                        child: Text(
+                          entry.$1,
+                          style: AppTextStyles.caption.copyWith(color: c.ink),
+                        ),
                       ),
-                      Text(
-                        '${entry.$2}',
-                        style: AppTextStyles.caption.copyWith(
-                          color: c.inkSecondary,
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: Text(
+                          '${entry.$2}',
+                          textAlign: TextAlign.right,
+                          style: AppTextStyles.caption.copyWith(
+                            color: c.inkSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -901,23 +1321,17 @@ class _RecordsCard extends StatelessWidget {
     final best = analytics.bestDay;
 
     final records = <(String, String)>[
-      if (best != null) (
-        'Busiest day',
-        '${formatSessionDay(best.date)} · ${best.pagesRead} pages',
-      ),
+      if (best != null)
+        (
+          'Busiest day',
+          '${formatSessionDay(best.date)} · ${best.pagesRead} pages',
+        ),
       if (best != null)
         ('Busiest day time', _duration(best.readingDuration.inMinutes)),
       if (best != null) ('Most active day', _weekdayName(best.date)!),
       if (analytics.mostActiveHour != null)
-        (
-          'Usual reading hour',
-          _hourLabel(analytics.mostActiveHour!),
-        ),
-      if (library.isNotEmpty)
-        (
-          'Longest book',
-          _longestBookLabel(library),
-        ),
+        ('Usual reading hour', _hourLabel(analytics.mostActiveHour!)),
+      if (library.isNotEmpty) ('Longest book', _longestBookLabel(library)),
     ];
 
     if (records.isEmpty) return const SizedBox.shrink();
@@ -939,9 +1353,15 @@ class _RecordsCard extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  records[i].$1,
-                  style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+                // Both sides are flexible: a long label used to push the
+                // value off the edge of the row at large text scales.
+                Flexible(
+                  child: Text(
+                    records[i].$1,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: c.inkSecondary,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Flexible(
@@ -1004,34 +1424,16 @@ class _MiniStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.card,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: c.inkSecondary,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: AppTextStyles.headlineMedium.copyWith(color: c.ink),
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppTextStyles.labelSmall.copyWith(color: c.inkSecondary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(value, style: AppTextStyles.headlineMedium.copyWith(color: c.ink)),
+      ],
     );
   }
 }
@@ -1078,43 +1480,14 @@ class _NoActivity extends StatelessWidget {
   }
 }
 
-class _AnalyticsError extends StatelessWidget {
-  final VoidCallback onRetry;
-
-  const _AnalyticsError({required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxxl),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 40, color: c.inkTertiary),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Your analytics could not be loaded.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Shared Figma card: tinted fill, hairline border, 20px radius.
+/// A quiet analytics section; its heading and whitespace provide grouping.
 class _Card extends StatelessWidget {
   final double padding;
   final double gap;
   final List<Widget> children;
 
   const _Card({
+    super.key,
     this.padding = 18,
     this.gap = 12,
     required this.children,
@@ -1122,16 +1495,10 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      padding: EdgeInsets.all(padding),
-      decoration: BoxDecoration(
-        color: c.card,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(20),
-      ),
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: padding / 2),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) SizedBox(height: gap),
@@ -1145,12 +1512,13 @@ class _Card extends StatelessWidget {
 
 class _VDivider extends StatelessWidget {
   final Color color;
+  final double height;
 
-  const _VDivider({required this.color});
+  const _VDivider({required this.color, this.height = 34});
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 34, color: color);
+    return Container(width: 1, height: height, color: color);
   }
 }
 

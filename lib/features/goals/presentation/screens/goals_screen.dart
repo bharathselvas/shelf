@@ -5,6 +5,8 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_goal.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/goal_editor.dart';
 
 /// Reading goals: books per year, books per month and pages per month.
@@ -29,8 +31,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     _progress = _load();
   }
 
-  Future<List<GoalProgress>> _load() =>
-      ShelfScope.read(context).goalProgress();
+  Future<List<GoalProgress>> _load() => ShelfScope.read(context).goalProgress();
 
   void _reload() => setState(() {
     _revision++;
@@ -91,34 +92,50 @@ class _GoalsScreenState extends State<GoalsScreen> {
                   if (snapshot.connectionState != ConnectionState.done) {
                     return const Center(child: CircularProgressIndicator());
                   }
+                  if (snapshot.hasError) {
+                    // A failed read is not "no goals". Showing the empty state
+                    // here would tell a reader who has a 50-book target that
+                    // they have none, and offer them an "Add" button.
+                    return LoadFailure(
+                      message: 'Your goals could not be loaded.',
+                      onRetry: _reload,
+                    );
+                  }
                   final goals = snapshot.data ?? const <GoalProgress>[];
-                  if (goals.isEmpty) return _EmptyGoals(onAdd: _openEditor);
+                  if (goals.isEmpty) {
+                    return ShelfContentFrame(
+                      child: _EmptyGoals(onAdd: _openEditor),
+                    );
+                  }
 
                   return RefreshIndicator(
                     onRefresh: () async => _reload(),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenPadding,
-                        AppSpacing.xl,
-                        AppSpacing.screenPadding,
-                        AppSpacing.xxxl,
-                      ),
-                      children: [
-                        Text(
-                          'Progress is counted from books you have finished and '
-                          'sessions you have recorded.',
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: c.inkSecondary,
-                          ),
+                    child: ShelfContentFrame(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.screenPadding,
+                          AppSpacing.xl,
+                          AppSpacing.screenPadding,
+                          AppSpacing.xxxl,
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                        for (final progress in goals)
-                          GoalProgressCard(
-                            progress: progress,
-                            onEdit: () => _openEditor(existing: progress.goal),
-                            onDelete: () => _confirmDelete(progress.goal),
+                        children: [
+                          Text(
+                            'Progress is counted from books you have finished and '
+                            'sessions you have recorded.',
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: c.inkSecondary,
+                            ),
                           ),
-                      ],
+                          const SizedBox(height: AppSpacing.lg),
+                          for (final progress in goals)
+                            GoalProgressCard(
+                              progress: progress,
+                              onEdit: () =>
+                                  _openEditor(existing: progress.goal),
+                              onDelete: () => _confirmDelete(progress.goal),
+                            ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -138,14 +155,17 @@ class _GoalsScreenState extends State<GoalsScreen> {
         existing: existing,
         nowLocal: ShelfScope.read(context).nowLocal,
         onSubmit: (type, target, year, month) async {
-          final ok = await ShelfScope.read(context).saveGoal(
+          final shelf = ShelfScope.read(context);
+          final ok = await shelf.saveGoal(
             type: type,
             target: target,
             year: year,
             month: month,
           );
-          if (!ok || !mounted) return;
+          if (!ok) return shelf.lastFailureMessage;
+          if (!mounted) return null;
           Navigator.pop(context, true);
+          return null;
         },
       ),
     );
@@ -184,7 +204,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'Goal deleted' : shelf.lastFailureMessage ?? 'Not deleted'),
+        content: Text(
+          ok ? 'Goal deleted' : shelf.lastFailureMessage ?? 'Not deleted',
+        ),
       ),
     );
     _reload();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
+import 'package:shelf/core/constants/app_spacing.dart';
 import 'package:shelf/core/theme/app_text_styles.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/core/theme/shelf_colors.dart';
@@ -26,9 +27,7 @@ class BookCoverWidget extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: AspectRatio(
-        aspectRatio: width != null && height != null
-            ? width! / height!
-            : 2 / 3,
+        aspectRatio: width != null && height != null ? width! / height! : 2 / 3,
         child: _buildCover(),
       ),
     );
@@ -53,66 +52,71 @@ class _FallbackCover extends StatelessWidget {
 
   const _FallbackCover({required this.book});
 
-  static const List<List<Color>> _palettes = [
-    [Color(0xFF6C63FF), Color(0xFF4A45B5)],
-    [Color(0xFF2D6A4F), Color(0xFF1B4332)],
-    [Color(0xFFE76F51), Color(0xFF9B4520)],
-    [Color(0xFF457B9D), Color(0xFF1D3557)],
-    [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
-    [Color(0xFFF59E0B), Color(0xFFB45309)],
-    [Color(0xFF10B981), Color(0xFF065F46)],
-  ];
-
-  List<Color> get _colors {
+  List<Color> _colors(BuildContext context) {
     // Deterministic across runs (String.hashCode is not stable), so the
     // fallback colour never flickers between restarts.
     var hash = 0;
     for (final unit in book.id.codeUnits) {
       hash = (hash * 31 + unit) & 0x7fffffff;
     }
-    return _palettes[hash % _palettes.length];
+    final palette = context.c.coverPalette;
+    return palette[hash % palette.length];
   }
 
   @override
   Widget build(BuildContext context) {
+    // The gradients above are deliberately dark and saturated in *both*
+    // themes, so the ink on them does not flip with the theme — it comes from
+    // a dedicated token that records that, rather than from a bare
+    // `Colors.white` that would look like an oversight on the next audit.
+    final ink = context.c.coverFallbackInk;
+    final inkMuted = context.c.coverFallbackInkMuted;
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: _colors,
+          colors: _colors(context),
         ),
       ),
+      // A cover is a fixed aspect ratio, so at a large text scale the title
+      // and author needed more height than the artwork had. Each text now
+      // takes the room that is left and ellipsizes, instead of overflowing
+      // the cover.
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              book.title,
-              textAlign: TextAlign.center,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.bodySmall.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 10,
-                height: 1.3,
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                book.title,
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: ink,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 10,
+                  height: 1.3,
+                ),
               ),
             ),
           ),
           const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              book.author,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.caption.copyWith(
-                color: Colors.white70,
-                fontSize: 9,
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                book.author,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(
+                  color: inkMuted,
+                  fontSize: 9,
+                ),
               ),
             ),
           ),
@@ -193,11 +197,7 @@ class BookGridCard extends StatelessWidget {
                 BookCoverWidget(book: book.book, borderRadius: 8),
                 // Status badge over the cover: visible at grid scale without
                 // spending a row on it.
-                Positioned(
-                  top: 4,
-                  left: 4,
-                  child: _StatusDot(book: book),
-                ),
+                Positioned(top: 4, left: 4, child: _StatusDot(book: book)),
                 if (onAction != null)
                   Positioned(
                     top: 0,
@@ -322,7 +322,7 @@ class _ActionMenu extends StatelessWidget {
       tooltip: 'Actions for ${book.title}',
       padding: EdgeInsets.zero,
       iconSize: 18,
-      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       icon: Icon(
         Icons.more_vert,
         color: context.c.ink,
@@ -364,32 +364,35 @@ class BookSpineWidget extends StatelessWidget {
     this.height = 100,
   });
 
-  static const List<Color> _spineColors = [
-    Color(0xFF6C63FF),
-    Color(0xFF1A1A2E),
-    Color(0xFF2D6A4F),
-    Color(0xFF8B5CF6),
-    Color(0xFFE76F51),
-    Color(0xFF457B9D),
-    Color(0xFFE9C46A),
-  ];
-
-  Color get _color {
+  Color _color(BuildContext context) {
     var hash = 0;
     for (final unit in book.id.codeUnits) {
       hash = (hash * 31 + unit) & 0x7fffffff;
     }
-    return _spineColors[hash % _spineColors.length];
+    final palette = context.c.coverPalette;
+    return palette[hash % palette.length].first;
   }
 
+  /// The title ink is chosen per fill, matching the [ShelfColors] pattern for
+  /// ink-on-fill decisions: deterministic swatches must not force one fixed ink
+  /// that is invisible on some of them. The lighter hues (gold `#E9C46A`) need
+  /// dark text, the darker ones need light — decided by the fill's own
+  /// luminance rather than by a separate hardcoded list.
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
+    final color = _color(context);
+    final titleInk = ShelfColors.contrastInk(
+      heatInkHigh: c.heatInkHigh,
+      heatInkLow: c.heatInkLow,
+      on: color,
+    );
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: _color,
-        borderRadius: BorderRadius.circular(4),
+        color: color,
+        borderRadius: BorderRadius.circular(AppRadii.xs),
       ),
       child: RotatedBox(
         quarterTurns: 3,
@@ -400,8 +403,8 @@ class BookSpineWidget extends StatelessWidget {
               book.title.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: titleInk,
                 fontSize: 7,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.0,

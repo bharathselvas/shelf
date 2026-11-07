@@ -126,7 +126,7 @@ void main() {
 
   group('MockProfileRepository', () {
     test('returns the reader identity', () async {
-      const repo = MockProfileRepository();
+      final repo = MockProfileRepository();
       final profile = await repo.getProfile();
       expect(profile.id, 'user-001');
       expect(profile.name, 'Alex Chen');

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../data/transfer/shelf_transfer_service.dart';
 import '../../domain/models/book.dart';
-import '../../domain/models/book_extras.dart';
 import '../../domain/models/reading_activity.dart';
 import '../../domain/models/reading_goal.dart';
 import '../../domain/models/reading_insights.dart';
@@ -16,6 +15,7 @@ import '../../domain/models/shelf_import.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/repositories/book_content_repositories.dart';
 import '../../domain/repositories/book_repository.dart';
+import '../../domain/repositories/profile_repository.dart';
 import '../../domain/repositories/reading_goal_repository.dart';
 import '../../domain/repositories/reading_session_repository.dart';
 import '../../domain/repositories/settings_repository.dart';
@@ -23,6 +23,10 @@ import '../../domain/repositories/shelf_repository.dart';
 import '../../domain/services/reading_analytics_builder.dart';
 import 'active_reading_session.dart';
 import 'book_content.dart';
+import 'book_content_coordinator.dart';
+import 'goal_coordinator.dart';
+import 'session_coordinator.dart';
+import 'shelf_coordinator_host.dart';
 import 'shelf_id_generator.dart';
 import 'shelf_validation.dart';
 
@@ -87,12 +91,13 @@ enum AppAppearance {
 /// [ReadingStreakCalculator], [ReadingInsightBuilder]) and the per-book
 /// assembly lives in [BookContent]. What remains here is coordination and
 /// error surface, which is the job the application layer is supposed to do.
-class ShelfState extends ChangeNotifier {
+class ShelfState extends ChangeNotifier implements ShelfStateHost {
   ShelfState({
     required this.shelfRepository,
     required this.bookRepository,
     required this.profile,
     this.readingGoal = 12,
+    this.profileRepository,
     this.settingsRepository,
     this.transfer,
     this.sessionRepository,
@@ -121,6 +126,13 @@ class ShelfState extends ChangeNotifier {
   final ShelfRepository shelfRepository;
   final BookRepository bookRepository;
 
+  /// Durable reader identity, when the backend owns it.
+  ///
+  /// Optional because a backend may hand [profile] in as a snapshot without
+  /// offering to write it back. `null` disables the profile editor rather than
+  /// letting it appear to save and silently do nothing.
+  final ProfileRepository? profileRepository;
+
   /// Durable preferences, when the current backend persists them. May be
   /// `null` (mock mode): the state then keeps its in-memory defaults.
   final SettingsRepository? settingsRepository;
@@ -132,13 +144,14 @@ class ShelfState extends ChangeNotifier {
 
   /// Completed reading sessions and the history queries over them.
   ///
-  /// `null` on a backend without session storage yet (the dormant Supabase
-  /// mode). Every session operation then fails cleanly with [lastError]
-  /// instead of throwing or pretending to have saved something.
+  /// `null` only for states constructed without session storage, such as
+  /// focused tests. The shipped local runtime always provides it.
+  @override
   final ReadingSessionRepository? sessionRepository;
 
   /// Reading goals. Always provided together with the per-book content
   /// repositories; `null` on a backend that stores none of them.
+  @override
   final ReadingGoalRepository? goalRepository;
 
   final BookNoteRepository? noteRepository;
@@ -152,11 +165,127 @@ class ShelfState extends ChangeNotifier {
 
   final ShelfIdGenerator _ids;
 
+  /// Extracted coordinators. [ShelfState] remains the only type widgets talk
+  /// to; these own their section's logic and call back through the
+  /// [ShelfStateHost] interface above for the failure slots, the notify hook,
+  /// the id generator, the clock and shelf membership.
+  late final SessionCoordinator _sessions = SessionCoordinator(this);
+  late final GoalCoordinator _goals = GoalCoordinator(this);
+  late final BookContentCoordinator _content = BookContentCoordinator(this);
+
+  @override
+  void reject(ShelfValidationError error) => _reject(error);
+
+  @override
+  void fail(Object error) {
+    _lastError = error;
+    _lastValidationError = null;
+  }
+
+  @override
+  void clearFailure() => _clearFailure();
+
+  @override
+  void notify() => _notify();
+
+  @override
+  ShelfIdGenerator get ids => _ids;
+
+  @override
+  DateTime nowUtc() => _nowFn().toUtc();
+
+  @override
+  bool containsBook(String bookId) => contains(bookId);
+
+  @override
+  ContentRepositorySet? get contentRepositories {
+    final notes = noteRepository;
+    final bookmarks = bookmarkRepository;
+    final quotes = quoteRepository;
+    final reviews = reviewRepository;
+    if (notes == null ||
+        bookmarks == null ||
+        quotes == null ||
+        reviews == null) {
+      return null;
+    }
+    return (
+      notes: notes,
+      bookmarks: bookmarks,
+      quotes: quotes,
+      reviews: reviews,
+    );
+  }
+
   /// Cached mirror of the repository contents for synchronous reads.
   List<ShelfBook> _library = const [];
 
-  /// Reader identity, resolved once at startup.
-  final UserProfile profile;
+  /// Reader identity. Re-read from the backend after a rename and after an
+  /// import, both of which replace the stored row.
+  ///
+  /// Mutable like [readingGoal] for the same reason: the backend is the source
+  /// of truth and this mirrors it. Write it through [saveProfile], which
+  /// validates and persists.
+  UserProfile profile;
+
+  /// True when the reader can genuinely rename themselves, because the backend
+  /// can store the result. Controls whether the Profile screen offers the
+  /// editor at all.
+  bool get profileEditable => profileRepository != null;
+
+  /// Persists a new display name (and optionally avatar) for the reader.
+  ///
+  /// Validated before writing: a blank name is refused with
+  /// [ShelfValidationError.emptyProfileName] rather than stored. On success the
+  /// in-memory [profile] is updated so the header reflects the new name
+  /// immediately; on failure nothing changes.
+  Future<bool> saveProfile({String? name, String? avatarUrl}) async {
+    final repo = profileRepository;
+    if (repo == null) {
+      _reject(ShelfValidationError.profileNotEditable);
+      return false;
+    }
+    final trimmed = name?.trim();
+    if (trimmed != null && trimmed.isEmpty) {
+      _reject(ShelfValidationError.emptyProfileName);
+      return false;
+    }
+    final avatar = avatarUrl?.trim();
+    if (avatar != null && avatar.isNotEmpty && !_isHttpUrl(avatar)) {
+      // Caught here rather than at paint time: a bad address otherwise shows up
+      // as a silently missing avatar with no explanation.
+      _reject(ShelfValidationError.invalidAvatarUrl);
+      return false;
+    }
+    final updated = profile.copyWith(name: trimmed, avatarUrl: avatar);
+    _clearFailure();
+    if (updated == profile) return true;
+    try {
+      await repo.saveProfile(updated);
+    } catch (e) {
+      _lastError = e;
+      _notify();
+      return false;
+    }
+    // Re-read rather than trusting the local copy: the backend is the source of
+    // truth for identity, and it may normalize a value.
+    //
+    // The write already succeeded, so if this re-read fails the honest outcome
+    // is "saved, but I could not confirm it" — not `true` with a header still
+    // showing the old name. Reporting success there would tell the reader their
+    // rename landed and then leave them looking at the previous one.
+    UserProfile? confirmed;
+    Object? readError;
+    try {
+      confirmed = await repo.getProfile();
+    } catch (e) {
+      readError = e;
+    }
+    profile = confirmed ?? updated;
+    if (readError != null) _lastError = readError;
+    _notify();
+    return readError == null;
+  }
 
   /// The legacy simple "books this year" target, kept for the Settings quick
   /// control. Its progress is still derived from real finished books.
@@ -247,6 +376,10 @@ class ShelfState extends ChangeNotifier {
     try {
       await _loadSettings();
       _library = await shelfRepository.getShelf();
+      // An import replaces the stored profile row, so the identity held in
+      // memory is now stale and would show the previous reader's name.
+      final repo = profileRepository;
+      if (repo != null) profile = await repo.getProfile();
     } catch (e) {
       _lastError = e;
     }
@@ -306,7 +439,15 @@ class ShelfState extends ChangeNotifier {
   /// Runs a repository mutation, keeping the cache and listeners coherent:
   /// `false` (expected rejection or unexpected error) changes nothing and
   /// notifies no one; `true` reloads and notifies exactly once.
-  Future<bool> _mutate(Future<bool> Function() operation) async {
+  /// Runs a shelf mutation and reloads the cache.
+  ///
+  /// [onRefused] names the reason a `false` result means, so a refusal is never
+  /// silent: without it, "this book is already on your shelf" and "the database
+  /// rejected the write" both looked like a button that quietly did nothing.
+  Future<bool> _mutate(
+    Future<bool> Function() operation, {
+    required ShelfValidationError onRefused,
+  }) async {
     _lastError = null;
     _lastValidationError = null;
     bool applied;
@@ -316,7 +457,10 @@ class ShelfState extends ChangeNotifier {
       _lastError = e;
       return false;
     }
-    if (!applied) return false;
+    if (!applied) {
+      _reject(onRefused);
+      return false;
+    }
     try {
       await _reload();
     } catch (e) {
@@ -364,7 +508,8 @@ class ShelfState extends ChangeNotifier {
   bool contains(String id) => bookById(id) != null;
 
   /// Catalogue search, delegated to the book repository.
-  Future<List<Book>> searchBooks(String query) => bookRepository.searchBooks(query);
+  Future<List<Book>> searchBooks(String query) =>
+      bookRepository.searchBooks(query);
 
   /// Whole catalogue, e.g. for the search sheet's initial list.
   Future<List<Book>> getCatalogue() => bookRepository.getCatalogue();
@@ -378,8 +523,7 @@ class ShelfState extends ChangeNotifier {
   /// This is *shelf progress*, not reading activity — the pages a book is at.
   /// Real "pages read" comes from sessions (see [analytics]); conflating the
   /// two would make a book appear read before it was opened.
-  int get totalPagesRead =>
-      _library.fold(0, (sum, b) => sum + b.currentPage);
+  int get totalPagesRead => _library.fold(0, (sum, b) => sum + b.currentPage);
 
   /// Average page count across finished books, or `0` when none are finished.
   int get averageFinishedPages {
@@ -416,257 +560,72 @@ class ShelfState extends ChangeNotifier {
 
   // --------------------------------------------------------- reading sessions
 
-  /// The one reading session currently open, or `null` when idle.
-  ///
-  /// In-memory only, by design: a session is persisted exactly once, when it
-  /// ends. Keeping the open marker in memory means a force-kill can never
-  /// leave behind a phantom "active" session pointing at stale state, and a
-  /// half-finished session is never counted as history. It survives ordinary
-  /// state changes and navigation because the state object outlives them.
-  ActiveReadingSession? get activeSession => _activeSession;
-  ActiveReadingSession? _activeSession;
-
-  /// Whether [bookId] is the book currently being read in a session.
-  bool isSessionActiveFor(String bookId) => _activeSession?.bookId == bookId;
-
   /// Whether this backend can record reading sessions at all.
   bool get sessionsSupported => sessionRepository != null;
 
   /// Whether this backend stores goals and per-book reader content.
   bool get libraryContentSupported => goalRepository != null;
 
-  /// Starts a reading session for [bookId].
+  /// The one reading session currently open, or `null` when idle.
   ///
-  /// `startPage` is the book's current page — starting a session never resets
-  /// progress — and `startedAt` is the current time. A WANT_TO_READ book goes
-  /// through the existing legal transition ([startReading]); no new reading
-  /// status is introduced.
-  ///
-  /// Returns `false`, leaving state untouched, when:
-  /// * a session is already open — V1 allows exactly one at a time, and the
-  ///   reader is told to end it rather than having it silently overwritten;
-  /// * the book is unknown or already FINISHED;
-  /// * this backend has no session storage.
-  Future<bool> startReadingSession(String bookId) async {
-    if (_activeSession != null) {
-      _lastError =
-          'A reading session for "${bookById(_activeSession!.bookId)?.title ?? 'another book'}" '
-          'is still active. End it before starting a new one.';
-      return false;
-    }
-    if (sessionRepository == null) {
-      _lastError = 'Reading sessions are not available on this backend.';
-      return false;
-    }
-    final entry = bookById(bookId);
-    if (entry == null) return false;
-    if (entry.status == ReadingStatus.finished) return false;
+  /// In-memory only, by design: a session is persisted exactly once, when it
+  /// ends. It survives ordinary state changes and navigation because the state
+  /// object outlives them. Owned by [_sessions]; see
+  /// [SessionCoordinator.activeSession].
+  ActiveReadingSession? get activeSession => _sessions.activeSession;
 
-    // A WANT_TO_READ book goes through the existing legal transition first, so
-    // the session always belongs to a book that is genuinely being read.
-    var startPage = entry.currentPage;
-    if (entry.status == ReadingStatus.wantToRead) {
-      final moved = await startReading(bookId);
-      if (!moved) return false;
-      final nowReading = bookById(bookId);
-      if (nowReading == null) return false;
-      startPage = nowReading.currentPage;
-    }
+  /// Whether [bookId] is the book currently being read in a session.
+  bool isSessionActiveFor(String bookId) =>
+      _sessions.isSessionActiveFor(bookId);
 
-    _lastError = null;
-    _lastValidationError = null;
-    _activeSession = ActiveReadingSession(
-      bookId: bookId,
-      startedAt: _nowFn().toUtc(),
-      startPage: startPage,
-    );
-    _notify();
-    return true;
-  }
+  /// Starts a reading session for [bookId]. See [SessionCoordinator.startReadingSession]
+  /// for the contract; shelf membership and the WANT_TO_READ transition are
+  /// the shelf's business, which is why they arrive as callbacks.
+  Future<bool> startReadingSession(String bookId) =>
+      _sessions.startReadingSession(
+        bookId,
+        findBook: bookById,
+        onStartFromWantToRead: startReading,
+      );
 
   /// Ends the open session, recording it as history exactly once.
   ///
-  /// `endedAt` is the current time and `endPage` is the book's live
-  /// `currentPage`, floor-bounded at the session's start page: moving the
-  /// stepper backwards mid-session records zero pages rather than a negative
-  /// one the reader never achieved. A session that read no pages is still
-  /// valid — the elapsed time is real.
-  ///
-  /// Returns `false` when nothing is open. That is not an error (there is
-  /// nothing to report), so [lastError] is left alone.
-  Future<bool> endReadingSession() => _closeActiveSession();
-
-  /// Builds, persists and clears the open session.
-  ///
-  /// [endPageOverride] lets [finish] record the page the reader had actually
-  /// reached before the finished transition snapped progress to the full page
-  /// count. Sharing one code path keeps "persist exactly one session" true for
-  /// every way a session can end.
-  Future<bool> _closeActiveSession({int? endPageOverride}) async {
-    final active = _activeSession;
-    if (active == null) return false;
-
-    if (sessionRepository == null) {
-      // No history storage, so there is nowhere to put this. Drop the marker
-      // rather than stranding the reader in a permanently "reading" state.
-      _lastError = 'Reading sessions are not available on this backend.';
-      _activeSession = null;
-      _notify();
-      return false;
-    }
-
-    // `endedAt` must be strictly after `startedAt` for a valid session. With a
-    // clock that has not advanced (or a device clock stepped back), record the
-    // smallest honest duration instead of inventing real elapsed time or
-    // rejecting a session the reader really did have.
-    var endedAt = _nowFn().toUtc();
-    if (!endedAt.isAfter(active.startedAt)) {
-      endedAt = active.startedAt.add(const Duration(microseconds: 1));
-    }
-
-    final book = bookById(active.bookId);
-    final reached = endPageOverride ?? book?.currentPage ?? active.startPage;
-    final endPage = reached < active.startPage ? active.startPage : reached;
-
-    final ReadingSession session;
-    try {
-      session = ReadingSession(
-        id: _nextLiveSessionId(active.bookId, active.startedAt, endedAt),
-        bookId: active.bookId,
-        startedAt: active.startedAt,
-        endedAt: endedAt,
-        startPage: active.startPage,
-        endPage: endPage,
-      );
-    } on ArgumentError catch (e) {
-      _lastError = e;
-      return false;
-    }
-
-    try {
-      await sessionRepository!.addSession(session);
-    } catch (e) {
-      // Storage refused the session: keep it open so the reader does not lose
-      // the run they are in the middle of.
-      _lastError = e;
-      return false;
-    }
-
-    _lastError = null;
-    _lastValidationError = null;
-    _activeSession = null;
-    _notify();
-    return true;
-  }
-
-  /// A live session's primary key.
-  ///
-  /// Derived from the book plus the start/end instants, so re-running the same
-  /// sequence of actions reproduces the same id. The trailing counter keeps ids
-  /// unique even when an injected clock returns identical start *and* end
-  /// instants twice — a collision would otherwise fail the primary key and
-  /// throw away the reader's session.
-  String _nextLiveSessionId(String bookId, DateTime startedAt, DateTime endedAt) {
-    final seq = _liveSessionSequence++;
-    final start = startedAt.microsecondsSinceEpoch;
-    final end = endedAt.microsecondsSinceEpoch;
-    return '$bookId::session::$start::$end::$seq';
-  }
-
-  int _liveSessionSequence = 0;
+  /// Returns `false` when nothing is open — not an error, there is nothing to
+  /// report. See [SessionCoordinator.endReadingSession] for the full contract.
+  Future<bool> endReadingSession() => _sessions.endReadingSession(
+    currentPageOf: (id) => bookById(id)?.currentPage,
+  );
 
   /// Every session ever recorded, oldest first. Empty when unsupported.
-  Future<List<ReadingSession>> allSessions() async {
-    final repo = sessionRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.allSessions();
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  ///
+  /// Throws on a storage failure; see [SessionCoordinator.allSessions].
+  Future<List<ReadingSession>> allSessions() => _sessions.allSessions();
 
   // -------------------------------------------------- historical session CRUD
 
-  /// Records a session the reader is entering retrospectively (a notebook
-  /// entry for yesterday's reading, say).
-  ///
-  /// This is deliberately separate from [startReadingSession]: a manual entry
-  /// describes reading that already happened, whereas the live session is the
-  /// thing currently in progress. They never share a slot, and a manual entry
-  /// never displaces or closes the running session.
-  ///
-  /// Validation, all before anything is written:
-  /// * the book must be on the shelf;
-  /// * [endTime] must be after [startTime];
-  /// * pages must be non-negative and not move backwards.
-  ///
-  /// Returns `false` on rejection, with [lastValidationError] set to a
-  /// reader-facing reason. Derived `pagesRead` and duration come from the
-  /// [ReadingSession] the domain builds, so they cannot disagree with the
-  /// recorded range.
+  /// Records a session the reader is entering retrospectively. See
+  /// [SessionCoordinator.addSession] for the contract.
   Future<bool> addSession({
     required String bookId,
     required DateTime startTime,
     required DateTime endTime,
     required int startPage,
     required int endPage,
-  }) async {
-    final repo = sessionRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (bookById(bookId) == null) {
-      _reject(ShelfValidationError.unknownBook);
-      return false;
-    }
-    if (!endTime.isAfter(startTime)) {
-      _reject(ShelfValidationError.endBeforeStart);
-      return false;
-    }
-    if (startPage < 0 || endPage < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    if (endPage < startPage) {
-      _reject(ShelfValidationError.endPageBeforeStartPage);
-      return false;
-    }
+  }) => _sessions.addSession(
+    bookId: bookId,
+    startTime: startTime,
+    endTime: endTime,
+    startPage: startPage,
+    endPage: endPage,
+    bookExists: contains(bookId),
+    // Resolved here rather than in the UI: this is the shelf cache's job,
+    // and it keeps the editor from having to be told the book's length.
+    totalPages: bookById(bookId)?.totalPages,
+  );
 
-    final ReadingSession session;
-    try {
-      session = ReadingSession(
-        id: _ids.next('manual'),
-        bookId: bookId,
-        startedAt: startTime.toUtc(),
-        endedAt: endTime.toUtc(),
-        startPage: startPage,
-        endPage: endPage,
-      );
-    } on ArgumentError catch (e) {
-      _lastError = e;
-      return false;
-    }
-
-    try {
-      await repo.addSession(session);
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _lastError = null;
-    _lastValidationError = null;
-    _notify();
-    return true;
-  }
-
-  /// Updates a persisted session's date, times and page range.
-  ///
-  /// Derived values are recomputed by the domain from the new fields, so the
-  /// edit is immediately visible in history, analytics, the heatmap, the
-  /// calendar, streaks and insights — there is no stored total to refresh.
+  /// Updates a persisted session's date, times and page range. The existing
+  /// row is fetched here (a shelf-cache concern) and handed to the
+  /// coordinator with the new values.
   Future<bool> updateSession({
     required String id,
     required DateTime startTime,
@@ -674,158 +633,65 @@ class ShelfState extends ChangeNotifier {
     required int startPage,
     required int endPage,
   }) async {
-    final repo = sessionRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
+    _clearFailure();
     final existing = await getSession(id);
     if (existing == null) {
       _reject(ShelfValidationError.sessionNotFound);
       return false;
     }
-    if (!endTime.isAfter(startTime)) {
-      _reject(ShelfValidationError.endBeforeStart);
-      return false;
-    }
-    if (startPage < 0 || endPage < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    if (endPage < startPage) {
-      _reject(ShelfValidationError.endPageBeforeStartPage);
-      return false;
-    }
-
-    final updated = existing.copyWith(
-      startedAt: startTime.toUtc(),
-      endedAt: endTime.toUtc(),
+    return _sessions.updateSession(
+      existing: existing,
+      startTime: startTime,
+      endTime: endTime,
       startPage: startPage,
       endPage: endPage,
+      // Bounded against the same book as the original record, so an edit
+      // cannot be used to push a session past the end of the book.
+      totalPages: bookById(existing.bookId)?.totalPages,
     );
-    try {
-      if (!await repo.updateSession(updated)) {
-        _reject(ShelfValidationError.sessionNotFound);
-        return false;
-      }
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _lastError = null;
-    _lastValidationError = null;
-    _notify();
-    return true;
   }
 
-  /// Deletes a persisted session.
-  ///
-  /// The caller is responsible for confirming first (see the history UI); this
-  /// layer only performs the delete. Because every analytics read model is
-  /// computed from storage on demand, the removal is immediately reflected
-  /// everywhere — there is no cached counter to go stale.
-  ///
-  /// The running session has no row, so there is nothing for this to remove: a
-  /// reader who wants to abandon a run in progress ends it, which records the
-  /// pages and time actually reached.
-  Future<bool> deleteSession(String id) async {
-    final repo = sessionRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    try {
-      final removed = await repo.deleteSession(id);
-      if (!removed) {
-        _reject(ShelfValidationError.sessionNotFound);
-        return false;
-      }
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _lastError = null;
-    _lastValidationError = null;
-    _notify();
-    return true;
-  }
+  /// Deletes a persisted session; the caller confirms first. See
+  /// [SessionCoordinator.deleteSession].
+  Future<bool> deleteSession(String id) => _sessions.deleteSession(id);
 
   /// One session by id, or `null`.
-  Future<ReadingSession?> getSession(String id) async {
-    final repo = sessionRepository;
-    if (repo == null) return null;
-    try {
-      return await repo.getSession(id);
-    } catch (e) {
-      _lastError = e;
-      return null;
-    }
-  }
+  ///
+  /// Kept on [ShelfState] rather than in the coordinator: [updateSession] and
+  /// several read paths need it, and it is the one session query whose failure
+  /// is answered with `null` instead of a throw, because "could not prove the
+  /// row exists" and "the row does not exist" are reported identically here.
+  Future<ReadingSession?> getSession(String id) => _sessions.getSession(id);
 
   // -------------------------------------------------------- reading history
 
-  /// Every recorded session for [bookId], newest first.
-  ///
-  /// Always answered from persisted sessions, so a completed session reports
-  /// the pages it actually covered no matter where the book's current page has
-  /// since moved.
-  Future<List<ReadingSession>> bookHistory(String bookId) async {
-    final repo = sessionRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.sessionsForBook(bookId);
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  /// Every recorded session for [bookId], newest first. See
+  /// [SessionCoordinator.bookHistory]. Throws on a storage failure.
+  Future<List<ReadingSession>> bookHistory(String bookId) =>
+      _sessions.bookHistory(bookId);
 
   /// Recent sessions across the whole library, newest first.
-  Future<List<ReadingSession>> recentHistory({int limit = 50}) async {
-    final repo = sessionRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.recentSessions(limit: limit);
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  Future<List<ReadingSession>> recentHistory({int limit = 50}) =>
+      _sessions.recentHistory(limit: limit);
 
   /// Sessions started within `[from, to]` inclusive, newest first.
-  Future<List<ReadingSession>> historyInRange(
-    DateTime from,
-    DateTime to,
-  ) async {
-    final repo = sessionRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.sessionsInRange(from, to);
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  Future<List<ReadingSession>> historyInRange(DateTime from, DateTime to) =>
+      _sessions.historyInRange(from, to);
 
-  /// Per-day activity for the local days in `[from, to]`, ascending. Days with
-  /// no reading are omitted.
+  /// Per-day activity for the local days in `[from, to]`, ascending. Throws on
+  /// a storage failure so a broken database cannot render as "no reading".
   Future<List<DailyReadingActivity>> dailyActivity({
     required DateTime from,
     required DateTime to,
-  }) async {
-    final repo = sessionRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.dailyActivity(from: from, to: to);
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  }) => _sessions.dailyActivity(from: from, to: to);
 
   /// The whole history summary for one book, read on demand.
-  Future<BookReadingHistory> bookStats(String bookId) async =>
-      BookReadingHistory(bookId: bookId, sessions: await bookHistory(bookId));
+  Future<BookReadingHistory> bookStats(String bookId) =>
+      _sessions.bookStats(bookId);
+
+  /// Real totals over every session ever recorded, or `null` when unsupported
+  /// or unreadable. See [SessionCoordinator.readingTotals].
+  Future<SessionTotals?> readingTotals() => _sessions.readingTotals();
 
   // ---------------------------------------------------------------- analytics
 
@@ -834,6 +700,10 @@ class ShelfState extends ChangeNotifier {
   /// Loads the reader's full session history once and derives every read model
   /// from it, so switching period genuinely changes the numbers and the period
   /// selectors cannot disagree with each other.
+  ///
+  /// Throws when the session history cannot be read: an empty snapshot is a
+  /// real, common state and looks completely different from a broken database,
+  /// so the two must not collapse into one.
   Future<ReadingAnalytics> analytics(AnalyticsPeriod period) async {
     final sessions = await allSessions();
     if (sessions.isEmpty) {
@@ -884,462 +754,96 @@ class ShelfState extends ChangeNotifier {
 
   // ------------------------------------------------------------------- goals
 
-  /// Every stored goal, newest period first.
-  Future<List<ReadingGoal>> goals() async {
-    final repo = goalRepository;
-    if (repo == null) return const [];
-    try {
-      return await repo.getGoals();
-    } catch (e) {
-      _lastError = e;
-      return const [];
-    }
-  }
+  /// Every stored goal, newest period first. Throws on a storage failure so a
+  /// broken database cannot render as "No goals set yet".
+  Future<List<ReadingGoal>> goals() => _goals.goals();
 
-  /// Creates or replaces a goal.
-  ///
-  /// One goal per (type, period): setting "50 books in 2026" twice edits the
-  /// same goal rather than creating a competing target. Values below 1 are
-  /// rejected before storage, and an invalid [ReadingGoal] cannot be built in
-  /// the first place.
+  /// Creates or replaces a goal. One per (type, period). See
+  /// [GoalCoordinator.saveGoal].
   Future<bool> saveGoal({
     required ReadingGoalType type,
     required int target,
     int? year,
     int? month,
-  }) async {
-    final repo = goalRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (target < 1) {
-      _reject(ShelfValidationError.invalidGoalTarget);
-      return false;
-    }
-    final goal = ReadingGoal(
-      id: _ids.next('goal'),
-      type: type,
-      target: target,
-      year: year ?? nowLocal.year,
-      month: type.isMonthly ? (month ?? nowLocal.month) : null,
-    );
-    try {
-      await repo.upsertGoal(goal);
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _lastError = null;
-    _lastValidationError = null;
-    _notify();
-    return true;
-  }
+  }) => _goals.saveGoal(type: type, target: target, year: year, month: month);
 
   /// Deletes a goal by id.
-  Future<bool> deleteGoal(String id) async {
-    final repo = goalRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    try {
-      if (!await repo.deleteGoal(id)) return false;
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _lastError = null;
-    _lastValidationError = null;
-    _notify();
-    return true;
-  }
+  Future<bool> deleteGoal(String id) => _goals.deleteGoal(id);
 
-  /// Real progress for every stored goal.
-  ///
-  /// Books come from the shelf's FINISHED entries; pages come from recorded
-  /// sessions. Nothing is incremented by hand, so progress cannot drift.
-  Future<List<GoalProgress>> goalProgress({DateTime? at}) async {
-    final goals = await this.goals();
-    if (goals.isEmpty) return const [];
+  /// Real progress for every stored goal, against each goal's own stored
+  /// period. See [GoalCoordinator.goalProgress] for the attribution rules.
+  Future<List<GoalProgress>> goalProgress() async {
     final sessions = await allSessions();
-
-    return goals
-        .map((goal) => GoalProgress(
-              goal: goal,
-              current: goal.type.countsBooks
-                  ? _finishedReadWithin(sessions, goal.periodStart, goal.periodEnd)
-                  : _pagesReadWithin(sessions, goal.periodStart, goal.periodEnd),
-            ))
-        .toList();
+    return _goals.goalProgress(
+      sessions: sessions,
+      finishedBookIds: {
+        for (final entry in _library)
+          if (entry.isFinished) entry.id,
+      },
+    );
   }
-
-  /// Finished books with at least one session inside `[from, to)`.
-  ///
-  /// The shelf records current status, not a finish date, so a book can only be
-  /// attributed to a period when its reading activity falls inside it. That is
-  /// the strongest claim the stored data supports, and it is never inflated:
-  /// a finished book with no sessions counts for no period rather than for all.
-  int _finishedReadWithin(
-    List<ReadingSession> sessions,
-    DateTime from,
-    DateTime to,
-  ) {
-    final finishedIds = <String>{
-      for (final entry in _library)
-        if (entry.isFinished) entry.id,
-    };
-    if (finishedIds.isEmpty) return 0;
-    final counted = <String>{};
-    for (final session in sessions) {
-      if (!finishedIds.contains(session.bookId)) continue;
-      final local = session.startedAt.toLocal();
-      if (local.isBefore(from) || !local.isBefore(to)) continue;
-      counted.add(session.bookId);
-    }
-    return counted.length;
-  }
-
-  /// Pages read across sessions started inside `[from, to)`.
-  int _pagesReadWithin(
-    List<ReadingSession> sessions,
-    DateTime from,
-    DateTime to,
-  ) => sessions.where((session) {
-    final local = session.startedAt.toLocal();
-    return !local.isBefore(from) && local.isBefore(to);
-  }).fold(0, (sum, session) => sum + session.pagesRead);
 
   // ---------------------------------------------------------- book content
 
-  /// Everything the reader has recorded about one book.
-  Future<BookContent> bookContent(String bookId) async {
-    final notes = noteRepository;
-    final bookmarks = bookmarkRepository;
-    final quotes = quoteRepository;
-    final reviews = reviewRepository;
-    if (notes == null ||
-        bookmarks == null ||
-        quotes == null ||
-        reviews == null) {
-      return BookContent(bookId: bookId);
-    }
-    try {
-      return BookContent(
-        bookId: bookId,
-        notes: await notes.notesForBook(bookId),
-        bookmarks: await bookmarks.bookmarksForBook(bookId),
-        quotes: await quotes.quotesForBook(bookId),
-        review: await reviews.reviewForBook(bookId),
-      );
-    } catch (e) {
-      _lastError = e;
-      return BookContent(bookId: bookId);
-    }
-  }
+  /// Everything the reader has recorded about one book. Throws on a storage
+  /// failure — four "empty" sections would be four confident lies. See
+  /// [BookContentCoordinator.bookContent].
+  Future<BookContent> bookContent(String bookId) =>
+      _content.bookContent(bookId);
 
   /// Adds a note. Blank text and negative pages are rejected before storage.
   Future<bool> addNote({
     required String bookId,
     required String text,
     int? page,
-  }) async {
-    final repo = noteRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (bookById(bookId) == null) {
-      _reject(ShelfValidationError.unknownBook);
-      return false;
-    }
-    if (text.trim().isEmpty) {
-      _reject(ShelfValidationError.emptyText);
-      return false;
-    }
-    if (page != null && page < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    final now = _nowFn().toUtc();
-    try {
-      await repo.addNote(
-        Note(
-          id: _ids.next('note'),
-          bookId: bookId,
-          text: text,
-          page: page,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.addNote(bookId: bookId, text: text, page: page);
 
   /// Edits an existing note.
   Future<bool> updateNote({
     required String id,
     required String text,
     int? page,
-  }) async {
-    final repo = noteRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (text.trim().isEmpty) {
-      _reject(ShelfValidationError.emptyText);
-      return false;
-    }
-    if (page != null && page < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    final existing = await repo.getNote(id);
-    if (existing == null) return false;
-    try {
-      await repo.updateNote(
-        existing.copyWith(
-          text: text,
-          page: page,
-          clearPage: page == null,
-          updatedAt: _nowFn().toUtc(),
-        ),
-      );
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.updateNote(id: id, text: text, page: page);
 
   /// Deletes a note.
-  Future<bool> deleteNote(String id) =>
-      _deleteFrom(noteRepository?.deleteNote, id, 'note');
+  Future<bool> deleteNote(String id) => _content.deleteNote(id);
 
   /// Adds a page bookmark, refusing a second bookmark on the same page.
   Future<bool> addBookmark({
     required String bookId,
     required int page,
     String? label,
-  }) async {
-    final repo = bookmarkRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (bookById(bookId) == null) {
-      _reject(ShelfValidationError.unknownBook);
-      return false;
-    }
-    if (page < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    if (await repo.bookmarkAt(bookId, page) != null) {
-      _reject(ShelfValidationError.duplicateBookmark);
-      return false;
-    }
-    try {
-      await repo.addBookmark(
-        Bookmark(
-          id: _ids.next('bm'),
-          bookId: bookId,
-          page: page,
-          label: label,
-          createdAt: _nowFn().toUtc(),
-        ),
-      );
-    } on DuplicateBookmarkException {
-      _reject(ShelfValidationError.duplicateBookmark);
-      return false;
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.addBookmark(bookId: bookId, page: page, label: label);
 
   /// Deletes a bookmark.
-  Future<bool> deleteBookmark(String id) =>
-      _deleteFrom(bookmarkRepository?.deleteBookmark, id, 'bookmark');
+  Future<bool> deleteBookmark(String id) => _content.deleteBookmark(id);
 
   /// Adds a saved quote. Never blank.
   Future<bool> addQuote({
     required String bookId,
     required String text,
     int? page,
-  }) async {
-    final repo = quoteRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (bookById(bookId) == null) {
-      _reject(ShelfValidationError.unknownBook);
-      return false;
-    }
-    if (text.trim().isEmpty) {
-      _reject(ShelfValidationError.emptyText);
-      return false;
-    }
-    if (page != null && page < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    final now = _nowFn().toUtc();
-    try {
-      await repo.addQuote(
-        Quote(
-          id: _ids.next('quote'),
-          bookId: bookId,
-          text: text,
-          page: page,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.addQuote(bookId: bookId, text: text, page: page);
 
   /// Edits a saved quote.
   Future<bool> updateQuote({
     required String id,
     required String text,
     int? page,
-  }) async {
-    final repo = quoteRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (text.trim().isEmpty) {
-      _reject(ShelfValidationError.emptyText);
-      return false;
-    }
-    if (page != null && page < 0) {
-      _reject(ShelfValidationError.negativePage);
-      return false;
-    }
-    final existing = await repo.getQuote(id);
-    if (existing == null) return false;
-    try {
-      await repo.updateQuote(
-        existing.copyWith(
-          text: text,
-          page: page,
-          clearPage: page == null,
-          updatedAt: _nowFn().toUtc(),
-        ),
-      );
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.updateQuote(id: id, text: text, page: page);
 
   /// Deletes a quote.
-  Future<bool> deleteQuote(String id) =>
-      _deleteFrom(quoteRepository?.deleteQuote, id, 'quote');
+  Future<bool> deleteQuote(String id) => _content.deleteQuote(id);
 
   /// Creates or replaces the reader's rating and optional review for a book.
   Future<bool> setReview({
     required String bookId,
     required int rating,
     String? review,
-  }) async {
-    final repo = reviewRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    if (bookById(bookId) == null) {
-      _reject(ShelfValidationError.unknownBook);
-      return false;
-    }
-    if (rating < 1 || rating > 5) {
-      _reject(ShelfValidationError.invalidGoalTarget);
-      return false;
-    }
-    final now = _nowFn().toUtc();
-    final existing = await repo.reviewForBook(bookId);
-    try {
-      await repo.setReview(
-        Review(
-          bookId: bookId,
-          rating: rating,
-          review: review,
-          // Preserve the original creation time when editing, so "rated on"
-          // stays truthful.
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-        ),
-      );
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  }) => _content.setReview(bookId: bookId, rating: rating, review: review);
 
   /// Removes the rating/review for a book.
-  Future<bool> deleteReview(String bookId) async {
-    final repo = reviewRepository;
-    if (repo == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    try {
-      if (!await repo.deleteReview(bookId)) return false;
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
-
-  Future<bool> _deleteFrom(
-    Future<bool> Function(String)? operation,
-    String id,
-    String kind,
-  ) async {
-    if (operation == null) {
-      _reject(ShelfValidationError.unsupported);
-      return false;
-    }
-    try {
-      if (!await operation(id)) return false;
-    } catch (e) {
-      _lastError = e;
-      return false;
-    }
-    _clearFailure();
-    _notify();
-    return true;
-  }
+  Future<bool> deleteReview(String bookId) => _content.deleteReview(bookId);
 
   // --------------------------------------------------------------- mutations
 
@@ -1347,18 +851,28 @@ class ShelfState extends ChangeNotifier {
   ///
   /// Returns `false` (and changes nothing) when the book is already shelved, so
   /// the shelf can never contain duplicates.
-  Future<bool> addBook(Book book) async =>
-      _mutate(() => shelfRepository.addBook(book));
+  Future<bool> addBook(Book book) async => _mutate(
+    () => shelfRepository.addBook(book),
+    onRefused: ShelfValidationError.alreadyOnShelf,
+  );
 
   /// WANT_TO_READ -> READING.
   ///
   /// Returns `false` if the book is missing or not waiting to be read.
   Future<bool> startReading(String id) async {
     final entry = bookById(id);
-    if (entry == null || entry.status != ReadingStatus.wantToRead) {
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
       return false;
     }
-    return _mutate(() => shelfRepository.updateStatus(id, ReadingStatus.reading));
+    if (entry.status != ReadingStatus.wantToRead) {
+      _reject(ShelfValidationError.invalidStatusTransition);
+      return false;
+    }
+    return _mutate(
+      () => shelfRepository.updateStatus(id, ReadingStatus.reading),
+      onRefused: ShelfValidationError.invalidStatusTransition,
+    );
   }
 
   /// READING -> FINISHED, snapping progress to the full page count.
@@ -1371,7 +885,14 @@ class ShelfState extends ChangeNotifier {
   /// the open session simply stays open.
   Future<bool> finish(String id) async {
     final entry = bookById(id);
-    if (entry == null || entry.status != ReadingStatus.reading) return false;
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    if (entry.status != ReadingStatus.reading) {
+      _reject(ShelfValidationError.invalidStatusTransition);
+      return false;
+    }
 
     // Captured before the transition: finishing snaps progress to the full page
     // count, but a book with an unknown page count resets to page 0 — and a
@@ -1381,11 +902,15 @@ class ShelfState extends ChangeNotifier {
 
     final applied = await _mutate(
       () => shelfRepository.updateStatus(id, ReadingStatus.finished),
+      onRefused: ShelfValidationError.invalidStatusTransition,
     );
     if (!applied) return false;
 
     if (sessionWasOpen) {
-      await _closeActiveSession(endPageOverride: pageAtFinish);
+      await _sessions.endReadingSession(
+        currentPageOf: (bookId) => bookById(bookId)?.currentPage,
+        endPageOverride: pageAtFinish,
+      );
     }
     return true;
   }
@@ -1397,14 +922,20 @@ class ShelfState extends ChangeNotifier {
   /// so resetting progress cannot silently swallow a run already in progress.
   Future<bool> moveToWantToRead(String id) async {
     final entry = bookById(id);
-    if (entry == null || entry.status == ReadingStatus.wantToRead) {
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    if (entry.status == ReadingStatus.wantToRead) {
+      _reject(ShelfValidationError.invalidStatusTransition);
       return false;
     }
     if (isSessionActiveFor(id)) {
-      await _closeActiveSession();
+      await endReadingSession();
     }
     return _mutate(
       () => shelfRepository.updateStatus(id, ReadingStatus.wantToRead),
+      onRefused: ShelfValidationError.invalidStatusTransition,
     );
   }
 
@@ -1416,8 +947,14 @@ class ShelfState extends ChangeNotifier {
   ///
   /// Returns `false` when the book is not on the shelf.
   Future<bool> updatePage(String id, int page) async {
-    if (bookById(id) == null) return false;
-    return _mutate(() => shelfRepository.updateProgress(id, page));
+    if (bookById(id) == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    return _mutate(
+      () => shelfRepository.updateProgress(id, page),
+      onRefused: ShelfValidationError.unknownBook,
+    );
   }
 
   /// Removes a book from the library entirely.
@@ -1429,10 +966,12 @@ class ShelfState extends ChangeNotifier {
   ///
   /// Returns `false` when the book is not on the shelf.
   Future<bool> removeBook(String id) async {
-    final removed = await _mutate(() => shelfRepository.removeBook(id));
+    final removed = await _mutate(
+      () => shelfRepository.removeBook(id),
+      onRefused: ShelfValidationError.unknownBook,
+    );
     if (removed && isSessionActiveFor(id)) {
-      _activeSession = null;
-      _notify();
+      _sessions.dropActiveSession(notify: true);
     }
     return removed;
   }
@@ -1463,6 +1002,18 @@ class ShelfState extends ChangeNotifier {
     _lastValidationError = null;
   }
 
+  /// True when [value] is an absolute `http`/`https` URL.
+  ///
+  /// Deliberately narrow: `NetworkImage` will not fetch anything else, so
+  /// rejecting the rest here turns a mystery broken avatar into a clear message.
+  static bool _isHttpUrl(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        uri.isAbsolute &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
   /// A plain-language description of a repository failure.
   ///
   /// Raw driver messages ("UNIQUE constraint failed: bookmarks.book_id,
@@ -1470,7 +1021,36 @@ class ShelfState extends ChangeNotifier {
   /// read as a crash. The underlying error is still preserved on [lastError] for
   /// logging.
   static String _friendlyError(Object error) {
+    // A String in `lastError` was written by this class, for a reader, on
+    // purpose — e.g. which book still holds the open session. Translating it
+    // here replaced three specific, useful messages with "Something went
+    // wrong. Please try again.", which told the reader nothing they could act
+    // on. The contract is: messages *written by this codebase* pass through,
+    // and only foreign text (driver, driver-adjacent, developer diagnostics)
+    // gets translated.
+    if (error is String) return error;
     if (error is ShelfImportException) return error.message;
+    // The domain constructors and local repositories spell their rejections as
+    // `ArgumentError` with a plain-language message ("Profile name must be
+    // non-empty.", "Rating must be between 1 and 5."). Dropping to the generic
+    // fallback replaced exactly the specific reason the reader could act on —
+    // the same swallowing the String pass-through above exists to prevent.
+    // Only the message is read: `toString()` also appends the offending
+    // *value*, which can be any string the reader typed.
+    if (error is ArgumentError) {
+      final message = error.message;
+      if (message is String && message.trim().isNotEmpty) {
+        return message.trim();
+      }
+      // No message (e.g. `ArgumentError.value(x, 'name')`): the message slot
+      // carries no copy, so fall through to the translation below rather than
+      // rendering a bare "Invalid argument".
+    }
+    // Reader-facing by construction: its [DuplicateBookmarkException.message]
+    // is a full sentence about the reader's own bookmark. Its `toString()` is
+    // `DuplicateBookmarkException(b1, page 5)` — an identifier-shaped string
+    // the translation below would not match anyway.
+    if (error is DuplicateBookmarkException) return error.message;
     final text = error.toString().toLowerCase();
     if (text.contains('constraint')) {
       return 'That change conflicts with something already saved.';

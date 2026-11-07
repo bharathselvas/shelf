@@ -169,17 +169,17 @@ class _RowActions extends StatelessWidget {
           IconButton(
             onPressed: onEdit,
             iconSize: 18,
-            visualDensity: VisualDensity.compact,
             tooltip: 'Edit reading session for $title',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.edit_outlined),
           ),
         if (onDelete != null)
           IconButton(
             onPressed: onDelete,
             iconSize: 18,
-            visualDensity: VisualDensity.compact,
             tooltip: 'Delete reading session for $title',
             color: context.c.danger,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.delete_outline),
           ),
       ],

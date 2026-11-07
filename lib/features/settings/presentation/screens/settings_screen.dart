@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,13 +5,14 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../../../../app/state/auth_state.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../domain/models/reading_activity.dart';
 import '../../../../domain/models/shelf_import.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 
 /// Settings.
 ///
@@ -23,8 +23,8 @@ import '../../../goals/presentation/screens/goals_screen.dart';
 /// * **Data** exports and imports the whole library, including everything this
 ///   app persists.
 ///
-/// Rows for features the current backend does not have are hidden rather than
-/// shown as dead controls.
+/// Rows for capabilities absent from a state configuration are hidden rather
+/// than shown as dead controls.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -36,133 +36,124 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.sm,
-                AppSpacing.md,
-                AppSpacing.sm,
-                0,
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 20,
-                    ),
-                    tooltip: 'Back',
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    'Settings',
-                    style: AppTextStyles.headlineMedium.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: c.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: ShelfContentFrame(
+          maxWidth: 680,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  0,
+                ),
+                child: Row(
                   children: [
-                    const _SectionHeader(label: 'APPEARANCE'),
-                    ...AppAppearance.values.map(
-                      (option) => _SettingsRow(
-                        label: option.label,
-                        subtitle: option == AppAppearance.system
-                            ? "Follows your device's theme"
-                            : null,
-                        trailing: option == shelf.appearance
-                            ? Icon(Icons.check, size: 20, color: c.primary)
-                            : null,
-                        onTap: () => shelf.appearance = option,
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 20,
+                      ),
+                      tooltip: 'Back',
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Flexible(
+                      child: Text(
+                        'Settings',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.headlineMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: c.ink,
+                        ),
                       ),
                     ),
-
-                    const SizedBox(height: AppSpacing.xxl),
-                    const _SectionHeader(label: 'READING'),
-
-                    if (shelf.libraryContentSupported)
-                      _SettingsRow(
-                        label: 'Reading goals',
-                        subtitle: 'Books per year, books per month, pages '
-                            'per month',
-                        trailing: Icon(
-                          Icons.chevron_right,
-                          size: 20,
-                          color: c.inkTertiary,
-                        ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const GoalsScreen()),
-                        ),
-                      ),
-
-                    const SizedBox(height: AppSpacing.xxxl),
-
-                    // ACCOUNT — only meaningful when a real session exists.
-                    if (AuthScope.maybeOf(context) case final auth?) ...[
-                      const _SectionHeader(label: 'ACCOUNT'),
-                      _SettingsRow(
-                        label: 'Sign out',
-                        subtitle: auth.busy ? 'Signing out…' : null,
-                        trailing: Icon(
-                          Icons.logout,
-                          size: 20,
-                          color: c.inkTertiary,
-                        ),
-                        // Wrapped because the row takes a VoidCallback while
-                        // signOut is async; the busy flag in the row already
-                        // prevents overlapping attempts.
-                        onTap: auth.busy ? null : () => unawaited(auth.signOut()),
-                      ),
-                      const SizedBox(height: AppSpacing.xxxl),
-                    ],
-
-                    // DATA — portable backup of the local library. Only
-                    // meaningful when the backend actually persists data.
-                    if (shelf.canTransferData) ...[
-                      const _SectionHeader(label: 'DATA'),
-                      _SettingsRow(
-                        label: 'Export library',
-                        subtitle: 'Books, sessions, goals, notes, bookmarks, '
-                            'quotes and reviews',
-                        trailing: Icon(
-                          Icons.upload_outlined,
-                          size: 20,
-                          color: c.inkTertiary,
-                        ),
-                        onTap: () => _exportData(context, shelf),
-                      ),
-                      _SettingsRow(
-                        label: 'Import library',
-                        subtitle: 'Replaces everything currently stored',
-                        trailing: Icon(
-                          Icons.download_outlined,
-                          size: 20,
-                          color: c.inkTertiary,
-                        ),
-                        onTap: () => _importData(context, shelf),
-                      ),
-                      const SizedBox(height: AppSpacing.xxxl),
-                    ],
-
-                    const _SectionHeader(label: 'ABOUT'),
-                    const _AboutRows(),
-                    const SizedBox(height: AppSpacing.xxxl),
                   ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.xl),
+
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _SectionHeader(label: 'APPEARANCE'),
+                      ...AppAppearance.values.map(
+                        (option) => _SettingsRow(
+                          label: option.label,
+                          subtitle: option == AppAppearance.system
+                              ? "Follows your device's theme"
+                              : null,
+                          trailing: option == shelf.appearance
+                              ? Icon(Icons.check, size: 20, color: c.primary)
+                              : null,
+                          onTap: () => shelf.appearance = option,
+                        ),
+                      ),
+
+                      const SizedBox(height: AppSpacing.xxl),
+                      const _SectionHeader(label: 'READING'),
+
+                      if (shelf.libraryContentSupported)
+                        _SettingsRow(
+                          label: 'Reading goals',
+                          subtitle:
+                              'Books per year, books per month, pages '
+                              'per month',
+                          trailing: Icon(
+                            Icons.chevron_right,
+                            size: 20,
+                            color: c.inkTertiary,
+                          ),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const GoalsScreen(),
+                            ),
+                          ),
+                        ),
+
+                      const SizedBox(height: AppSpacing.xxxl),
+
+                      // DATA — portable backup of the local library.
+                      if (shelf.canTransferData) ...[
+                        const _SectionHeader(label: 'DATA'),
+                        _SettingsRow(
+                          label: 'Export library',
+                          subtitle:
+                              'Books, sessions, goals, notes, bookmarks, '
+                              'quotes and reviews',
+                          trailing: Icon(
+                            Icons.upload_outlined,
+                            size: 20,
+                            color: c.inkTertiary,
+                          ),
+                          onTap: () => _exportData(context, shelf),
+                        ),
+                        _SettingsRow(
+                          label: 'Import library',
+                          subtitle: 'Replaces everything currently stored',
+                          trailing: Icon(
+                            Icons.download_outlined,
+                            size: 20,
+                            color: c.inkTertiary,
+                          ),
+                          onTap: () => _importData(context, shelf),
+                        ),
+                        const SizedBox(height: AppSpacing.xxxl),
+                      ],
+
+                      const _SectionHeader(label: 'ABOUT'),
+                      const _AboutRows(),
+                      const SizedBox(height: AppSpacing.xxxl),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -223,9 +214,8 @@ class SettingsScreen extends StatelessWidget {
       preview = await shelf.prepareImport(json);
     } on ShelfImportException catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
       return;
     }
 
@@ -297,61 +287,73 @@ class _AboutRows extends StatefulWidget {
 }
 
 class _AboutRowsState extends State<_AboutRows> {
-  int? _sessionCount;
+  /// Real totals from storage, not the length of a truncated result page.
+  /// `null` means "not loaded yet"; [bool] tracks a load that finished but
+  /// could not be read, which must not render as a confident zero.
+  SessionTotals? _totals;
+  bool _totalsFailed = false;
+  int _loadedRevision = -1;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadSessionCount();
-  }
-
-  Future<void> _loadSessionCount() async {
+  Future<void> _loadTotals(int revision) async {
     if (!ShelfScope.read(context).sessionsSupported) return;
-    final count = (await ShelfScope.read(context).recentHistory(limit: 1000))
-        .length;
-    if (mounted) setState(() => _sessionCount = count);
+    if (_loadedRevision == revision) return;
+    _loadedRevision = revision;
+    final totals = await ShelfScope.read(context).readingTotals();
+    if (!mounted || _loadedRevision != revision) return;
+    setState(() {
+      _totals = totals;
+      _totalsFailed = totals == null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final shelf = ShelfScope.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Shelf ${_appVersion()}',
-          style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'A local-first reading tracker. Your library, reading history and '
-          'notes are stored only on this device. There is no account, and '
-          'nothing you add is uploaded anywhere.',
-          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        _AboutStat(
-          label: 'Books on your shelf',
-          value: '${shelf.bookCount}',
-        ),
-        _AboutStat(
-          label: 'Reading sessions recorded',
-          value: !shelf.sessionsSupported
-              ? 'Not available'
-              : _sessionCount == null
-              ? '…'
-              : '$_sessionCount',
-        ),
-        const _AboutStat(label: 'Storage', value: 'On this device'),
-      ],
+    // Re-read whenever the library changes: adding a session must move this
+    // number without the reader having to leave and come back.
+    _loadTotals(shelf.revision);
+    return Padding(
+      // The section header and the tiles below carry their own inset; this
+      // column did not, so its rows ran flush to the screen edge and the
+      // right-aligned values were clipped. Matches AppSpacing.screenPadding.
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Shelf ${_appVersion()}',
+            style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'A local-first reading tracker. Your library, reading history and '
+            'notes are stored only on this device. There is no account, and '
+            'nothing you add is uploaded anywhere.',
+            style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _AboutStat(label: 'Books on your shelf', value: '${shelf.bookCount}'),
+          _AboutStat(
+            label: 'Reading sessions recorded',
+            value: !shelf.sessionsSupported
+                ? 'Not available'
+                // A failed read says so. Showing "0" here would be a confident
+                // and completely wrong claim about the reader's own history.
+                : _totalsFailed
+                ? 'Could not read'
+                : _totals == null
+                ? '…'
+                : '${_totals!.sessionCount}',
+          ),
+          const _AboutStat(label: 'Storage', value: 'On this device'),
+        ],
+      ),
     );
   }
 
-  static String _appVersion() => const String.fromEnvironment(
-    'FLUTTER_BUILD_NAME',
-    defaultValue: '1.0.0',
-  );
+  static String _appVersion() =>
+      const String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: '1.0.0');
 }
 
 class _AboutStat extends StatelessWidget {
@@ -367,16 +369,26 @@ class _AboutStat extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+          // Both sides flex: two fixed-width texts in a row overflow as soon
+          // as the label is long enough, or the reader's text scale is large
+          // enough.
+          Flexible(
+            child: Text(
+              label,
+              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+            ),
           ),
-          Text(
-            value,
-            style: AppTextStyles.bodySmall.copyWith(
-              color: c.ink,
-              fontWeight: FontWeight.w600,
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: AppTextStyles.bodySmall.copyWith(
+                color: c.ink,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

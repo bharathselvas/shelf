@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_spacing.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
+import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../../../session/presentation/widgets/reading_session_panel.dart';
 import '../widgets/page_stepper_widget.dart';
 import '../widgets/reading_progress_bar.dart';
@@ -27,27 +27,25 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Today's figures and the current streak lead the screen, so the
-              // state of the reading habit is visible before the details of one
-              // book.
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.screenPadding,
-                  AppSpacing.lg,
-                  AppSpacing.screenPadding,
-                  0,
+        child: ShelfContentFrame(
+          maxWidth: 760,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.screenPadding,
+                    AppSpacing.lg,
+                    AppSpacing.screenPadding,
+                    0,
+                  ),
+                  child: TodaySummary(),
                 ),
-                child: TodaySummary(),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              book == null
-                  ? const _NoCurrentBook()
-                  : _Reading(book: book),
-            ],
+                const SizedBox(height: AppSpacing.lg),
+                book == null ? const _NoCurrentBook() : _Reading(book: book),
+              ],
+            ),
           ),
         ),
       ),
@@ -88,16 +86,16 @@ class _ReadingState extends State<_Reading> {
     final bookTotal = widget.book.totalPages;
     final max = bookTotal != null && bookTotal > 0 ? bookTotal : null;
     final next = _page + delta;
-    setState(() => _draft = next < 0 ? 0 : (max != null && next > max ? max : next));
+    setState(
+      () => _draft = next < 0 ? 0 : (max != null && next > max ? max : next),
+    );
   }
 
   void _logProgress() async {
     final shelf = ShelfScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
     if (!_hasUnloggedChange) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('No change to log')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('No change to log')));
       return;
     }
     final page = _page;
@@ -107,7 +105,9 @@ class _ReadingState extends State<_Reading> {
     setState(() => _draft = null);
     messenger.showSnackBar(
       SnackBar(
-        content: Text(total == null ? 'Logged page $page' : 'Logged page $page of $total'),
+        content: Text(
+          total == null ? 'Logged page $page' : 'Logged page $page of $total',
+        ),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -124,49 +124,72 @@ class _ReadingState extends State<_Reading> {
       children: [
         const SizedBox(height: AppSpacing.xl),
 
-        // Book cover — single shared widget so Home, Shelf grid and Detail all
-        // render the same aspect ratio, radius and fallback.
+        // A compact cover beside the current reading context makes the book
+        // prominent without pushing its controls below a full-screen image.
         Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.screenPadding,
           ),
-          child: InkWell(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => BookDetailScreen(book: book)),
-            ),
-            borderRadius: BorderRadius.circular(AppRadii.md),
-            child: BookCoverWidget(book: book.book, borderRadius: AppRadii.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 116,
+                child: InkWell(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => BookDetailScreen(book: book),
+                    ),
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  child: BookCoverWidget(
+                    book: book.book,
+                    borderRadius: AppRadii.md,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CURRENTLY READING',
+                      style: AppTextStyles.sectionHeader.copyWith(
+                        color: c.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      book.title,
+                      style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      book.author,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: c.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    ReadingProgressBar(
+                      progress: book.progressPercent,
+                      label: book.progressLabel,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
-
-        // Title and author
         Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.screenPadding,
           ),
           child: Column(
             children: [
-              Text(
-                book.title,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                book.author,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              ReadingProgressBar(
-                progress: book.progressPercent,
-                label: book.progressLabel,
-              ),
-              const SizedBox(height: AppSpacing.xl),
-
               // Page stepper — stages a page, committed by "Log Progress"
               PageStepperWidget(
                 label: 'Ended on page',
@@ -210,7 +233,9 @@ class _ReadingState extends State<_Reading> {
                 child: OutlinedButton(
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => BookDetailScreen(book: book)),
+                    MaterialPageRoute(
+                      builder: (_) => BookDetailScreen(book: book),
+                    ),
                   ),
                   child: Text(
                     'Book Details',
@@ -243,10 +268,12 @@ class _NoCurrentBook extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
+            Icon(
               Icons.auto_stories_outlined,
               size: 56,
-              color: AppColors.navInactive,
+              // Semantic, not the light-only literal: the dark theme has its own
+              // navInactive so this placeholder stays legible on a dark surface.
+              color: context.c.navInactive,
             ),
             const SizedBox(height: AppSpacing.lg),
             Text(

@@ -148,13 +148,24 @@ void main() {
       expect(find.text('175'), findsWidgets);
     });
 
-    testWidgets('renders the heatmap and calendar', (tester) async {
+    testWidgets('renders the monthly activity heatmap', (tester) async {
       await buildWithSessions();
       await tester.pumpWidget(_wrap(state));
       await tester.pumpAndSettle();
 
       expect(find.text('READING ACTIVITY'), findsOneWidget);
-      expect(find.text('CALENDAR'), findsOneWidget);
+      // The month being shown is named, with the navigation beside it.
+      expect(find.text('October 2026'), findsOneWidget);
+      expect(find.byTooltip('Previous month'), findsOneWidget);
+      expect(find.byTooltip('Next month'), findsOneWidget);
+      expect(
+        tester.getSize(find.byTooltip('Previous month')),
+        const Size(48, 48),
+      );
+      expect(
+        tester.getSize(find.byTooltip('Next month')),
+        const Size(48, 48),
+      );
       expect(find.text('PER BOOK'), findsOneWidget);
       // Real per-book figures.
       expect(find.textContaining('50 pages'), findsOneWidget);
@@ -168,7 +179,7 @@ void main() {
       await tester.pumpWidget(_wrap(state));
       await tester.pumpAndSettle();
 
-      final dayCell = find.byKey(const ValueKey('calendar-day-2026-10-08'));
+      final dayCell = find.byKey(const ValueKey('heatmap-day-2026-10-08'));
       await tester.scrollUntilVisible(
         dayCell,
         200,
@@ -252,6 +263,101 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('No reading recorded'), findsOneWidget);
+    });
+  });
+
+  group('Activity heatmap month navigation', () {
+    late ShelfState state;
+    late MockReadingSessionRepository sessions;
+
+    /// Sessions spread over three months, with "today" fixed at 8 Oct 2026.
+    Future<void> buildAcrossMonths() async {
+      final now = DateTime(2026, 10, 8, 21);
+      sessions = MockReadingSessionRepository();
+      state = ShelfState(
+        shelfRepository: MockShelfRepository(seed: [_entry('b1')]),
+        bookRepository: MockBookRepository(),
+        profile: MockProfileRepository.profile,
+        sessionRepository: sessions,
+        nowFn: () => now.toUtc(),
+      );
+      await state.init();
+      for (final entry in {
+        'aug': DateTime(2026, 8, 12, 10),
+        'sep': DateTime(2026, 9, 3, 10),
+        'oct': DateTime(2026, 10, 4, 10),
+      }.entries) {
+        await sessions.addSession(
+          ReadingSession(
+            id: entry.key,
+            bookId: 'b1',
+            startedAt: entry.value.toUtc(),
+            endedAt: entry.value.add(const Duration(hours: 1)).toUtc(),
+            startPage: 0,
+            endPage: 30,
+          ),
+        );
+      }
+    }
+
+    String monthHeading() => 'September 2026';
+
+    /// Steps the heatmap back one month, scrolling the control into view
+    /// first: the header row moves as the month heading changes width.
+    Future<void> stepBack(WidgetTester tester) async {
+      await tester.scrollUntilVisible(
+        find.byTooltip('Previous month'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byTooltip('Previous month'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('paging back shows that month\'s real reading, not an empty '
+        'month', (tester) async {
+      await buildAcrossMonths();
+      await tester.pumpWidget(_wrap(state));
+      await tester.pumpAndSettle();
+
+      // The heatmap opens on the current month.
+      expect(find.text('October 2026'), findsOneWidget);
+      expect(find.textContaining('1 active day ·'), findsOneWidget);
+
+      // One month back. "This Month" analytics is selected by default, so the
+      // September session is outside the period — the heatmap must still read
+      // September from storage rather than showing nothing.
+      await stepBack(tester);
+
+      expect(find.text(monthHeading()), findsOneWidget);
+      expect(
+        find.textContaining('1 active day ·'),
+        findsOneWidget,
+        reason: 'September has a real session on file',
+      );
+      expect(
+        find.byKey(const ValueKey('heatmap-day-2026-09-03')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('paging to a month with no reading says so honestly', (
+      tester,
+    ) async {
+      await buildAcrossMonths();
+      await tester.pumpWidget(_wrap(state));
+      await tester.pumpAndSettle();
+
+      await stepBack(tester);
+      await stepBack(tester);
+
+      expect(find.text('August 2026'), findsOneWidget);
+      expect(find.textContaining('1 active day ·'), findsOneWidget);
+
+      // Another step back to July, which genuinely has nothing.
+      await stepBack(tester);
+      expect(find.text('July 2026'), findsOneWidget);
+      expect(find.text('No reading recorded in this month'), findsOneWidget);
     });
   });
 }
