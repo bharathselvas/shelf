@@ -19,11 +19,14 @@ import '../widgets/shelf_tab_bar.dart';
 /// (see [SearchSheet]); everything on this screen is what the reader has
 /// already saved, so it works with no network at all.
 ///
-/// The Figma-inspired layout is preserved — header, spine row, status tabs and
-/// a 3-up grid — and the additions (search field, summary counts, sort control,
+/// The Figma-inspired layout is preserved — header, status tabs and a 3-up
+/// grid — and the additions (search field, summary counts, sort control,
 /// per-card actions) sit inside that structure rather than replacing it.
 class ShelfScreen extends StatefulWidget {
-  const ShelfScreen({super.key});
+  const ShelfScreen({super.key, this.sourceFilter, this.onClearSourceFilter});
+
+  final String? sourceFilter;
+  final VoidCallback? onClearSourceFilter;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -41,6 +44,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Map<String, DateTime> _finishedAt = const {};
 
   int _loadedRevision = -1;
+
+  @override
+  void didUpdateWidget(covariant ShelfScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sourceFilter != widget.sourceFilter) {
+      _query = const ShelfQuery();
+      _searchController.clear();
+    }
+  }
 
   @override
   void dispose() {
@@ -168,11 +180,16 @@ class _ShelfScreenState extends State<ShelfScreen> {
     _syncSortMetadata(shelf);
 
     final summary = ShelfSummary.of(shelf.allBooks);
-    final books = _query.apply(
+    final searchedBooks = _query.apply(
       shelf.allBooks,
       lastReadByBookId: _lastRead,
       finishedAtByBookId: _finishedAt,
     );
+    final books = widget.sourceFilter == null
+        ? searchedBooks
+        : searchedBooks
+              .where((book) => book.book.source == widget.sourceFilter)
+              .toList();
     final tabs = [for (final filter in ShelfFilter.values) filter.label];
     final compactHeight = MediaQuery.sizeOf(context).height < 600;
 
@@ -205,31 +222,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         _ShelfSummaryBar(summary: summary, showingCount: books.length),
-        const SizedBox(height: AppSpacing.md),
-        if (!compactHeight &&
-            shelf.spineBooks.isNotEmpty &&
-            !_query.hasQuery) ...[
-          SizedBox(
-            height: 110,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenPadding,
+        if (widget.sourceFilter case final source?) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenPadding,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: InputChip(
+                label: Text('Source: $source'),
+                onDeleted: () {
+                  final clear = widget.onClearSourceFilter;
+                  if (clear != null) {
+                    clear();
+                  } else {
+                    Navigator.maybePop(context);
+                  }
+                },
               ),
-              scrollDirection: Axis.horizontal,
-              itemCount: shelf.spineBooks.length,
-              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
-              itemBuilder: (_, i) {
-                final book = shelf.spineBooks[i];
-                return InkWell(
-                  onTap: () => _openBook(book),
-                  borderRadius: BorderRadius.circular(AppRadii.xs),
-                  child: BookSpineWidget(book: book, width: 38, height: 110),
-                );
-              },
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
         ],
+        const SizedBox(height: AppSpacing.md),
         LayoutBuilder(
           builder: (context, constraints) {
             final tabsWidth =
@@ -304,6 +319,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         child: _EmptyState(
                           query: _query,
                           shelfIsEmpty: shelf.bookCount == 0,
+                          sourceFilter: widget.sourceFilter,
                         ),
                       )
                     else
@@ -339,6 +355,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         ? _EmptyState(
                             query: _query,
                             shelfIsEmpty: shelf.bookCount == 0,
+                            sourceFilter: widget.sourceFilter,
                           )
                         : GridView.builder(
                             padding: const EdgeInsets.fromLTRB(
@@ -482,9 +499,7 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Flexible so the heading can give way to the add button rather
-          // than colliding with it on a narrow phone.
-          Flexible(
+          Expanded(
             child: Text(
               'Your shelf',
               maxLines: 1,
@@ -505,7 +520,7 @@ class _Header extends StatelessWidget {
               foregroundColor: c.onPrimaryContainer,
               minimumSize: const Size(48, 48),
             ),
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add, size: 20),
           ),
         ],
       ),
@@ -538,38 +553,30 @@ class _ShelfSummaryBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 54,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenPadding,
-            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenPadding,
+          ),
+          child: Row(
             children: [
               for (final item in items)
-                Container(
-                  margin: const EdgeInsets.only(right: AppSpacing.sm),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.card,
-                    border: Border.all(color: c.border),
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                  ),
-                  child: Row(
+                Expanded(
+                  child: Column(
                     children: [
                       Text(
                         '${item.$2}',
-                        style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+                        style: AppTextStyles.titleMedium.copyWith(
+                          color: c.ink,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      const SizedBox(width: AppSpacing.xs),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
                         item.$1,
+                        maxLines: 1,
                         style: AppTextStyles.labelSmall.copyWith(
                           color: c.inkTertiary,
-                          fontSize: 10,
+                          fontSize: 9,
                         ),
                       ),
                     ],
@@ -654,8 +661,13 @@ class _SortSheet extends StatelessWidget {
 class _EmptyState extends StatelessWidget {
   final ShelfQuery query;
   final bool shelfIsEmpty;
+  final String? sourceFilter;
 
-  const _EmptyState({required this.query, required this.shelfIsEmpty});
+  const _EmptyState({
+    required this.query,
+    required this.shelfIsEmpty,
+    this.sourceFilter,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -704,6 +716,8 @@ class _EmptyState extends StatelessWidget {
             Text(
               searching
                   ? 'No books match "${query.query.trim()}"'
+                  : sourceFilter != null
+                  ? 'No books from $sourceFilter'
                   : 'No books in "${query.filter.label}"',
               textAlign: TextAlign.center,
               style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
@@ -712,6 +726,8 @@ class _EmptyState extends StatelessWidget {
             Text(
               searching
                   ? 'Try a different title or author.'
+                  : sourceFilter != null
+                  ? 'Books with this source will appear here.'
                   : 'Books you mark as ${query.filter.label.toLowerCase()} '
                         'will appear here.',
               textAlign: TextAlign.center,

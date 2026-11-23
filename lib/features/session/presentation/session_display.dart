@@ -58,7 +58,24 @@ String formatSessionDuration(Duration duration) {
   return '${_plural(hours, 'hour')} $minutes min';
 }
 
-String _plural(int count, String noun) => count == 1 ? '$count $noun' : '$count ${noun}s';
+/// A live stopwatch display: `04:32`, or `01:04:32` once an hour has passed.
+String formatSessionStopwatch(Duration duration) {
+  final elapsed = duration.isNegative ? Duration.zero : duration;
+  final seconds = elapsed.inSeconds;
+  final minutes = seconds ~/ 60;
+  final remainderSeconds = seconds % 60;
+  final formattedMinutes = (minutes % 60).toString().padLeft(2, '0');
+  final formattedSeconds = remainderSeconds.toString().padLeft(2, '0');
+  if (elapsed.inHours > 0) {
+    return '${elapsed.inHours.toString().padLeft(2, '0')}:'
+        '$formattedMinutes:$formattedSeconds';
+  }
+  return '$formattedMinutes:$formattedSeconds';
+}
+
+String _plural(int count, String noun) =>
+    count == 1 ? '$count $noun' : '$count ${noun}s';
 
 /// The page range a session covered, as `182 → 207`.
-String formatSessionPageRange(int startPage, int endPage) => '$startPage → $endPage';
+String formatSessionPageRange(int startPage, int endPage) =>
+    '$startPage → $endPage';

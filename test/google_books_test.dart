@@ -115,6 +115,25 @@ void main() {
       expect(b.buyLink, contains('buy1'));
     });
 
+    test('preserves Google cover zoom while upgrading HTTP to HTTPS', () async {
+      final repo = GoogleBooksBookRepository(
+        retryBackoff: _noBackoff,
+        httpClient: _FakeClient(
+          (_) async => http.Response(
+            '{"id":"cover","volumeInfo":{"title":"Cover",'
+            '"imageLinks":{"thumbnail":"http://books.google.com/books/content?'
+            'id=cover&zoom=1&imgtk=token"}}}',
+            200,
+          ),
+        ),
+      );
+
+      final book = await repo.getBook('cover');
+      expect(book!.coverUrl, startsWith('https://'));
+      expect(book.coverUrl, contains('zoom=1'));
+      expect(book.coverUrl, contains('imgtk=token'));
+    });
+
     test(
       'missing optional metadata stays null/empty, never invented',
       () async {

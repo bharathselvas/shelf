@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import 'core/theme/app_theme.dart';
@@ -8,6 +10,7 @@ import 'features/home/presentation/screens/home_screen.dart';
 import 'features/shelf/presentation/screens/shelf_screen.dart';
 import 'features/analytics/presentation/screens/analytics_screen.dart';
 import 'features/profile/presentation/screens/profile_screen.dart';
+import 'features/quotes/presentation/screens/quotes_screen.dart';
 import 'app/state/shelf_state.dart';
 import 'data/local/local_book_content_repositories.dart';
 import 'data/local/local_database.dart';
@@ -253,17 +256,34 @@ class ShelfRootScreen extends StatefulWidget {
 
 class _ShelfRootScreenState extends State<ShelfRootScreen> {
   int _selectedIndex = 0;
+  String? _sourceFilter;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    ShelfScreen(),
-    AnalyticsScreen(),
-    ProfileScreen(),
+  List<Widget> get _screens => [
+    const HomeScreen(),
+    ShelfScreen(
+      sourceFilter: _sourceFilter,
+      onClearSourceFilter: _clearSourceFilter,
+    ),
+    const QuotesScreen(),
+    const AnalyticsScreen(),
+    ProfileScreen(onOpenShelf: _openShelf, onSourceSelected: _openSource),
   ];
+
+  void _openShelf() => setState(() => _selectedIndex = 1);
+
+  void _openSource(String source) {
+    setState(() {
+      _selectedIndex = 1;
+      _sourceFilter = source;
+    });
+  }
+
+  void _clearSourceFilter() => setState(() => _sourceFilter = null);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(index: _selectedIndex, children: _screens),
       bottomNavigationBar: _ShelfBottomNav(
         selectedIndex: _selectedIndex,
@@ -282,51 +302,119 @@ class _ShelfBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.sheet,
-        border: Border(top: BorderSide(color: c.divider, width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: AppSpacing.bottomNavHeight,
-          child: Row(
+    final highContrast = MediaQuery.highContrastOf(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.xs,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+          child: Stack(
             children: [
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.home_outlined,
-                  activeIcon: Icons.home,
-                  label: 'Home',
-                  isSelected: selectedIndex == 0,
-                  onTap: () => onTap(0),
+              Positioned.fill(
+                child: highContrast
+                    ? ColoredBox(color: c.sheet)
+                    : BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: ColoredBox(color: c.navigationGlass),
+                      ),
+              ),
+              SizedBox(
+                height: AppSpacing.bottomNavHeight,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final slotWidth = constraints.maxWidth / 5;
+                    return Stack(
+                      children: [
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeInOutCubic,
+                          left: selectedIndex * slotWidth + AppSpacing.xs,
+                          top: AppSpacing.sm,
+                          bottom: AppSpacing.sm,
+                          width: slotWidth - AppSpacing.sm,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            child: highContrast
+                                ? ColoredBox(color: c.primaryContainer)
+                                : BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 10,
+                                      sigmaY: 10,
+                                    ),
+                                    child: ColoredBox(
+                                      color: c.navigationIndicatorGlass,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _NavItem(
+                                icon: Icons.home_outlined,
+                                activeIcon: Icons.home,
+                                label: 'Home',
+                                isSelected: selectedIndex == 0,
+                                onTap: () => onTap(0),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavItem(
+                                icon: Icons.book_outlined,
+                                activeIcon: Icons.book,
+                                label: 'Shelf',
+                                isSelected: selectedIndex == 1,
+                                onTap: () => onTap(1),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavItem(
+                                icon: Icons.format_quote_outlined,
+                                activeIcon: Icons.format_quote_rounded,
+                                label: 'Quotes',
+                                isSelected: selectedIndex == 2,
+                                onTap: () => onTap(2),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavItem(
+                                icon: Icons.bar_chart_outlined,
+                                activeIcon: Icons.bar_chart,
+                                label: 'Analytics',
+                                isSelected: selectedIndex == 3,
+                                onTap: () => onTap(3),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavItem(
+                                icon: Icons.person_outline,
+                                activeIcon: Icons.person,
+                                label: 'Profile',
+                                isSelected: selectedIndex == 4,
+                                onTap: () => onTap(4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.book_outlined,
-                  activeIcon: Icons.book,
-                  label: 'Shelf',
-                  isSelected: selectedIndex == 1,
-                  onTap: () => onTap(1),
-                ),
-              ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.bar_chart_outlined,
-                  activeIcon: Icons.bar_chart,
-                  label: 'Analytics',
-                  isSelected: selectedIndex == 2,
-                  onTap: () => onTap(2),
-                ),
-              ),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.person_outline,
-                  activeIcon: Icons.person,
-                  label: 'Profile',
-                  isSelected: selectedIndex == 3,
-                  onTap: () => onTap(3),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.xl),
+                      border: Border.all(color: c.border),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -390,12 +478,6 @@ class _NavItem extends StatelessWidget {
                   padding: EdgeInsets.symmetric(
                     horizontal: isSelected ? AppSpacing.sm : 0,
                     vertical: AppSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? colors.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

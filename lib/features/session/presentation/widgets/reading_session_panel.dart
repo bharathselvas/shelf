@@ -5,6 +5,7 @@ import '../../../../app/state/active_reading_session.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../screens/reading_session_screen.dart';
 import '../session_display.dart';
 
 /// Start/stop control and live state for the reading session on one book.
@@ -32,7 +33,11 @@ class ReadingSessionPanel extends StatelessWidget {
 
     final active = shelf.activeSession;
     if (active != null && active.bookId == bookId) {
-      return _ActiveSessionCard(active: active, currentPage: book.currentPage);
+      return _ActiveSessionCard(
+        bookId: bookId,
+        active: active,
+        currentPage: book.currentPage,
+      );
     }
 
     return _StartSessionButton(
@@ -45,10 +50,15 @@ class ReadingSessionPanel extends StatelessWidget {
 }
 
 class _ActiveSessionCard extends StatelessWidget {
+  final String bookId;
   final ActiveReadingSession active;
   final int currentPage;
 
-  const _ActiveSessionCard({required this.active, required this.currentPage});
+  const _ActiveSessionCard({
+    required this.bookId,
+    required this.active,
+    required this.currentPage,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -84,10 +94,26 @@ class _ActiveSessionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          _detail('Started at', formatSessionClockTime(active.startedAt.toLocal())),
+          _detail(
+            'Started at',
+            formatSessionClockTime(active.startedAt.toLocal()),
+          ),
           _detail('Current page', '$currentPage'),
           _detail('Pages this session', formatSessionPages(pagesRead)),
           const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReadingSessionScreen(bookId: bookId),
+                ),
+              ),
+              icon: const Icon(Icons.open_in_full_rounded),
+              label: const Text('Open Full Session'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -154,8 +180,8 @@ class _ActiveSessionCard extends StatelessWidget {
       // `lastFailureMessage`, not `lastError?.toString()`: the start button
       // below already uses it, and reading `lastError` directly is how a raw
       // SQLite exception would end up in a snackbar.
-      final message = shelf.lastFailureMessage ??
-          'The reading session could not be saved.';
+      final message =
+          shelf.lastFailureMessage ?? 'The reading session could not be saved.';
       messenger.showSnackBar(SnackBar(content: Text(message)));
       return;
     }
@@ -211,17 +237,22 @@ class _StartSessionButton extends StatelessWidget {
   }
 
   Future<void> _start(BuildContext context, ShelfState shelf) async {
-    final messenger = ScaffoldMessenger.of(context);
     final started = await shelf.startReadingSession(bookId);
+    if (!context.mounted) return;
     if (!started) {
       // `lastFailureMessage` renders a specific validation reason in plain
       // language, and falls back to a translated repository error. It never
       // shows a raw driver message.
-      final message = shelf.lastFailureMessage ??
-          'A reading session could not be started.';
-      messenger.showSnackBar(SnackBar(content: Text(message)));
+      final message =
+          shelf.lastFailureMessage ?? 'A reading session could not be started.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       return;
     }
-    messenger.showSnackBar(const SnackBar(content: Text('Reading session started')));
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ReadingSessionScreen(bookId: bookId),
+      ),
+    );
   }
 }

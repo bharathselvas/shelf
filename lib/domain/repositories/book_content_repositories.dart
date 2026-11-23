@@ -61,6 +61,14 @@ abstract class BookQuoteRepository {
   Future<bool> deleteQuote(String id);
 
   Future<List<Quote>> allQuotes();
+
+  Future<List<PersonalQuote>> allPersonalQuotes();
+
+  Future<void> addPersonalQuote(PersonalQuote quote);
+
+  Future<bool> deletePersonalQuote(String id);
+
+  Future<bool> setFavorite({required String id, required bool isFavorite});
 }
 
 /// The reader's own rating and review, at most one per book.

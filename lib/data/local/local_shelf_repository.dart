@@ -1,4 +1,3 @@
-
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../../domain/models/book.dart';
@@ -55,7 +54,7 @@ class LocalShelfRepository implements ShelfRepository {
     if (_entryRow(book.id) != null) return false;
     _db.execute(
       'INSERT OR REPLACE INTO books ($bookInsertColumns) '
-      'VALUES (${List.filled(20, '?').join(', ')})',
+      'VALUES (${List.filled(bookInsertValues(book).length, '?').join(', ')})',
       bookInsertValues(book),
     );
     _db.execute(
@@ -86,9 +85,64 @@ class LocalShelfRepository implements ShelfRepository {
     final current = _shelfFromRow(row);
     final next = current.withProgress(page);
     if (next.currentPage == current.currentPage) return false;
+    _db.execute('UPDATE shelf_entries SET current_page = ? WHERE book_id = ?', [
+      next.currentPage,
+      bookId,
+    ]);
+    return true;
+  }
+
+  @override
+  Future<bool> updateBookCover(String bookId, String coverUrl) async {
+    final row = _entryRow(bookId);
+    if (row == null) return false;
+    final current = row['cover_url'] as String;
+    if (current == coverUrl) return false;
+    _db.execute('UPDATE books SET cover_url = ? WHERE id = ?', [
+      coverUrl,
+      bookId,
+    ]);
+    return true;
+  }
+
+  @override
+  Future<bool> updateBookAcquisition({
+    required String bookId,
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  }) async {
+    if (_entryRow(bookId) == null) return false;
     _db.execute(
-      'UPDATE shelf_entries SET current_page = ? WHERE book_id = ?',
-      [next.currentPage, bookId],
+      'UPDATE books SET source = ?, price = ?, currency = ?, acquired_date = ? '
+      'WHERE id = ?',
+      [
+        source,
+        price,
+        currency,
+        acquiredDate == null
+            ? null
+            : '${acquiredDate.year.toString().padLeft(4, '0')}-'
+                  '${acquiredDate.month.toString().padLeft(2, '0')}-'
+                  '${acquiredDate.day.toString().padLeft(2, '0')}',
+        bookId,
+      ],
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> updateTotalPages(String bookId, int totalPages) async {
+    if (totalPages < 1 || _entryRow(bookId) == null) return false;
+    _db.execute('UPDATE books SET total_pages = ? WHERE id = ?', [
+      totalPages,
+      bookId,
+    ]);
+    _db.execute(
+      "UPDATE shelf_entries SET current_page = CASE status "
+      "WHEN 'finished' THEN ? ELSE MIN(current_page, ?) END WHERE book_id = ?",
+      [totalPages, totalPages, bookId],
     );
     return true;
   }

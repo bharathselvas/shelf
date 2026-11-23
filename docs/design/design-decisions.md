@@ -5,14 +5,58 @@ explicitly authorizes implementation of the warm-neutral, botanical, Inter-led
 direction below. This log keeps those choices separate from observations in the
 [UI baseline](shelf-ui-baseline.md).
 
+## Owner-directed brand update (2026-11-07)
+
+The owner requested changing the blue treatment to blue-purple (blurple). This
+preserves screen structures, navigation, typography, and spacing except where
+the current request explicitly approves refinements to the Shelf counts and
+quote collection. Light surfaces remain white with `#5B5CE2` primary and pale
+lavender containers; dark surfaces use deep blue-purple with coordinated
+blurple accents. The launcher mark is an
+open book with an S-shaped page motif.
+
+## Collected lines feature direction (2026-11-20)
+
+The owner approved a shuffle/by-book collection toggle, small book-cover
+attribution, a personal quote category, favorites, and quote-image styling and
+gallery export. Existing book quotes remain SQLite-owned; a data-preserving
+schema migration adds favorites and personal quotes, and transfer format v4
+preserves them. Export-image font choices remain within the bundled Inter
+family and weights.
+
+## Owner-approved refinements (2026-11-20)
+
+**Observed before this refinement:** the arrangement control used Material
+choice chips (including their selected check/ripple treatment); book-group
+headings used a 36×48 cover; the collection had no cross-quote/book search; and
+the root navigation used an opaque full-width bar.
+
+**Approved changes:** replace the chips with an animated, check-free selector;
+make grouped book covers more prominent; add a collapsible search over quote
+text, book title, and author; reduce the Shelf add glyph while keeping its
+48dp target; and use a floating blurred glass treatment for the bottom
+navigation and its moving selected-tab indicator. Glass is restricted to the
+navigation chrome, uses centralized light/dark semantic tokens, and falls back
+to opaque theme surfaces when high contrast is enabled. Keep reading content
+opaque and verify the blur on a representative Android device.
+
+## Quote collection refinements
+
+The owner requested a square quote export with sharp corners, more background
+colors, and a mild gradient inspired by the supplied reference image; a
+one-point-smaller collection heading; and a By book cover grid that opens the
+selected book's quotes. The grid retains the Personal collection, search, and
+favorites behavior. Quote-image colors use existing semantic theme and cover
+palette colors, and the gradient can be turned off.
+
 | ID | Decision | Status | Reasoning and consequence |
 | --- | --- | --- | --- |
-| D-01 | Use an editorial-minimal visual language over the existing violet/grey, card-led look. | Approved | Editorial hierarchy comes from type, whitespace, cover imagery, and restrained surface grouping—not decorative dashboard treatments. |
+| D-01 | Use an editorial-minimal visual language over the existing blue/grey, card-led look. | Approved | Editorial hierarchy comes from type, whitespace, cover imagery, and restrained surface grouping—not decorative dashboard treatments. |
 | D-02 | Use warm neutral surfaces and muted botanical green as the sole primary accent. | Approved | Warm neutrals support a reading-journal mood; low-chroma green gives actions/progress a calm recognizable emphasis. Semantic warning, danger, and data colours remain separate. |
 | D-03 | Preserve `ThemeData` + `ColorScheme` + `ShelfColors` ThemeExtension + `AppTextStyles` + spacing/radii architecture. | Approved | Retune the existing centralized system; do not introduce a design system package, scattered styles, or new application architecture. |
 | D-04 | Use bundled Inter for all roles; do not implement Source Serif 4. | Approved implementation constraint | The product direction now explicitly approves Inter for UI and body only. Editorial quality comes from hierarchy, whitespace, and cover treatment; no font dependency or asset change is justified. |
 | D-05 | Treat dark mode as its own deep botanical/charcoal semantic surface system. | Approved | Use intentionally selected dark surfaces and contrast-tested accent/status pairs, not inversion. |
-| D-06 | Keep content surfaces opaque; do not introduce broad translucency or blur. | Approved | The redesign brief prioritizes opaque surfaces. Any future floating treatment requires separate approval, an opaque fallback, contrast checks, and representative-device performance verification. |
+| D-06 | Keep reading content opaque; allow the owner-approved navigation-only glass treatment. | Approved exception (2026-11-20) | Navigation uses a translucent blurred pane and moving selected-tab indicator, with an opaque high-contrast fallback. Do not extend blur/translucency to reading content; verify contrast and representative-device performance. |
 | D-07 | Keep Material 3 and Android conventions beneath the new visual layer. | Approved | Apple inspiration is about clarity and restraint, not reproducing iOS. Android back behavior, touch feedback, system bars, semantics, and familiar controls remain mandatory. |
 | D-08 | Adapt layout to available window width and constrain reading-oriented content. | Approved | Select responsive layouts from actual constraints; validate text scale, split-window, and landscape rather than stretching phone layouts. |
 | D-09 | Preserve the four root destinations, IndexedStack state, and pushed routes; redesign navigation presentation only. | Approved | Home, Shelf, Analytics, and Profile remain the root destinations. No navigation or product-flow complexity is added. |
@@ -41,7 +85,7 @@ redesign; they are not claims about the current visual state.
 
 ### Gaps and risks identified before implementation
 
-- Current raw palette and semantic values are violet-led, with cool grey
+- Current raw palette and semantic values are purple-led, with cool grey
   surfaces; this conflicts with the requested botanical/warm direction.
 - Current type scale is functional but all-Inter and relatively compact; it
   lacks a defined editorial display role and wider prose measure policy.
@@ -70,3 +114,56 @@ handoff. Device screenshots and hands-on light/dark, navigation, keyboard, and
 system-inset review remain release gates. The connected device already has
 `app.shelf.reader` installed with a different signing certificate from the
 local debug APK; do not install over it or uninstall it to obtain screenshots.
+
+## Owner-approved Book Detail redesign
+
+The owner explicitly approved a Book Detail-only visual redesign. The earlier
+global design-system direction remains in force elsewhere; this focused screen
+uses an editorial warm canvas, a blurred cover backdrop with an opaque fallback,
+sharp cover art, and a centralized serif display style. Dark Book Detail uses
+an AMOLED-black canvas with opaque elevated surfaces. Material 3, app-wide
+Inter typography, semantic `ShelfColors`, spacing/radius tokens, local-first
+storage, and the existing state/repository architecture remain unchanged.
+
+The new source picker exposes Bought, Gift, Library, Borrowed, Free, and saved
+custom sources. Price is persisted only for Bought and paid custom sources;
+the date remains optional. Locale-derived currency is selected for a new
+Bought record and can be changed. Catalogue retail pricing stays separate.
+Missing page counts are fetched through `BookRepository`; when unavailable, a
+single manual entry is offered and persisted.
+
+The detail screen has a single session-first primary action, read-only current
+progress, and a separate total-page edit action. Current-page changes remain on
+Home; finishing stays in the overflow menu above 90% progress. The detail
+screen retains one private rating/note, gives saved quotes an editorial
+quotation treatment, and keeps missing stats/bookmarks/synopsis compact.
+Finishing includes haptic feedback and a brief in-app confetti moment.
+Acquisition columns are added in schema v6; transfer v5 carries them while
+older transfer files import with safe legacy defaults.
+
+## Owner-approved Profile / Stats redesign
+
+The owner authorized a Profile-only redesign with a reader hero, streak and
+daily goal, a GitHub-style yearly reading heatmap, motivating empty states, and
+a Book Sources summary. Keep the existing
+blue-purple brand accent and semantic theme system; use the approved warm
+Profile canvas, centralized serif heading role, and Inter for interface text.
+
+The heatmap belongs below the goal/streak hero on Profile. Analytics removes
+its monthly heatmap and instead links to Profile. The current-year view is a
+52-week range ending today; year chips show past calendar years. Cell labels
+contain no day numbers, and session minutes are split at local midnight.
+Book Sources is lifetime-only and source rows filter the local Shelf.
+
+## Owner-approved Analytics redesign
+
+Analytics owns period recaps and period navigation. Its Week / Month / Year /
+All selector recomputes sessions, charts, habits, goal progress, spending and
+insights from the in-memory one-pass selector. The Reading activity row
+navigates to the Profile heatmap. Period arrows stop at the current period.
+
+Book-source rows filter the local Shelf. Lifetime and period totals remain
+grouped by currency because Shelf has no exchange-rate service. Period spending
+uses `acquiredDate`; books with no date remain in lifetime totals only. The
+daily 20-minute ring is a display-only default, not a persisted reader preference.
+Cost-per-hour is withheld until at least one hour of recorded reading exists.

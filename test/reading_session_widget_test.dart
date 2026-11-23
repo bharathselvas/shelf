@@ -53,8 +53,10 @@ void main() {
     await state.init();
   }
 
-  Widget wrapWidget(Widget child) =>
-      ShelfScope(state: state, child: MaterialApp(home: child));
+  Widget wrapWidget(Widget child) => ShelfScope(
+    state: state,
+    child: MaterialApp(home: child),
+  );
 
   /// Pumps [child] on a surface tall enough that the session panel and the
   /// screens that embed it are on-screen — the default 800x600 test viewport
@@ -77,8 +79,9 @@ void main() {
   }
 
   group('ReadingSessionPanel', () {
-    testWidgets('offers to start a session for a book being read',
-        (tester) async {
+    testWidgets('offers to start a session for a book being read', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 120)]);
       await pumpTall(tester, Scaffold(body: ReadingSessionPanel(bookId: 'b1')));
 
@@ -87,15 +90,23 @@ void main() {
       expect(find.text('End Session'), findsNothing);
     });
 
-    testWidgets('shows the open session with live progress and offers End',
-        (tester) async {
+    testWidgets('shows the open session with live progress and offers End', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 120)]);
       await pumpTall(tester, Scaffold(body: ReadingSessionPanel(bookId: 'b1')));
 
       await tester.tap(find.text('Start Reading Session'));
       await tester.pumpAndSettle();
+      expect(state.activeSession, isNotNull);
+      expect(find.text('Reading session'), findsOneWidget);
+      expect(find.text('00:00'), findsOneWidget);
       now = now.add(const Duration(minutes: 41));
       await state.updatePage('b1', 147);
+      await tester.pumpAndSettle();
+
+      expect(find.text('27 pages'), findsOneWidget);
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       expect(find.text('Reading now'), findsOneWidget);
@@ -105,6 +116,21 @@ void main() {
       expect(find.text('27 pages'), findsOneWidget);
       expect(find.text('End Session'), findsOneWidget);
       expect(find.text('Start Reading Session'), findsNothing);
+    });
+
+    testWidgets('the full-page timer advances from the session timestamp', (
+      tester,
+    ) async {
+      await build([_entry('b1', currentPage: 120)]);
+      await pumpTall(tester, Scaffold(body: ReadingSessionPanel(bookId: 'b1')));
+
+      await tester.tap(find.text('Start Reading Session'));
+      await tester.pumpAndSettle();
+      expect(find.text('00:00'), findsOneWidget);
+
+      now = now.add(const Duration(seconds: 7));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('00:07'), findsOneWidget);
     });
 
     testWidgets('ending from the panel records the session', (tester) async {
@@ -129,15 +155,12 @@ void main() {
       expect(find.text('Start Reading Session'), findsOneWidget);
       expect(find.text('End Session'), findsNothing);
 
-      // The confirmation is queued behind the earlier "session started"
-      // snackbar, so let that one lapse before checking for it.
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
       expect(find.text('Reading session saved to history'), findsOneWidget);
     });
 
-    testWidgets('blocks a second session and says which book holds it',
-        (tester) async {
+    testWidgets('blocks a second session and says which book holds it', (
+      tester,
+    ) async {
       await build([_entry('b1'), _entry('b2')]);
       await pumpTall(
         tester,
@@ -153,16 +176,22 @@ void main() {
 
       await tester.tap(find.text('Start Reading Session').first);
       await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       // b2's control is disabled and explains why.
-      expect(find.text('End the session for "Book b1" before starting another.'),
-          findsOneWidget);
+      expect(
+        find.text('End the session for "Book b1" before starting another.'),
+        findsOneWidget,
+      );
       expect(state.activeSession!.bookId, 'b1');
       expect(find.text('Reading now'), findsOneWidget);
     });
 
     testWidgets('renders nothing for a FINISHED book', (tester) async {
-      await build([_entry('b1', status: ReadingStatus.finished, currentPage: 320)]);
+      await build([
+        _entry('b1', status: ReadingStatus.finished, currentPage: 320),
+      ]);
       await pumpTall(tester, Scaffold(body: ReadingSessionPanel(bookId: 'b1')));
 
       expect(find.text('Start Reading Session'), findsNothing);
@@ -170,15 +199,20 @@ void main() {
       expect(find.byType(ReadingSessionPanel), findsOneWidget);
     });
 
-    testWidgets('renders nothing for a book that is not on the shelf',
-        (tester) async {
+    testWidgets('renders nothing for a book that is not on the shelf', (
+      tester,
+    ) async {
       await build([_entry('b1')]);
-      await pumpTall(tester, Scaffold(body: ReadingSessionPanel(bookId: 'ghost')));
+      await pumpTall(
+        tester,
+        Scaffold(body: ReadingSessionPanel(bookId: 'ghost')),
+      );
       expect(find.text('Start Reading Session'), findsNothing);
     });
 
-    testWidgets('renders nothing when the backend has no session storage',
-        (tester) async {
+    testWidgets('renders nothing when the backend has no session storage', (
+      tester,
+    ) async {
       state = ShelfState(
         shelfRepository: MockShelfRepository(seed: [_entry('b1')]),
         bookRepository: MockBookRepository(),
@@ -192,37 +226,50 @@ void main() {
   });
 
   group('HomeScreen', () {
-    testWidgets('offers a session control for the current book', (tester) async {
+    testWidgets('offers a session control for the current book', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 42)]);
       await pumpTall(tester, const HomeScreen());
 
       expect(find.text('Start Reading Session'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Start Reading Session'));
       await tester.tap(find.text('Start Reading Session'));
       await tester.pumpAndSettle();
-      expect(find.text('Reading now'), findsOneWidget);
+      expect(state.activeSession, isNotNull);
+      expect(
+        tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+        isTrue,
+      );
+      expect(find.byType(BookDetailScreen), findsNothing);
+      expect(find.text('Reading session'), findsOneWidget);
+      expect(find.text('00:00'), findsOneWidget);
       expect(find.text('End Session'), findsOneWidget);
     });
 
-    testWidgets('says nothing is being read when no book is current',
-        (tester) async {
-      await build([
-        _entry('b1', status: ReadingStatus.wantToRead),
-      ]);
+    testWidgets('says nothing is being read when no book is current', (
+      tester,
+    ) async {
+      await build([_entry('b1', status: ReadingStatus.wantToRead)]);
       await pumpTall(tester, const HomeScreen());
 
-      expect(find.text("You're not reading anything yet"), findsOneWidget);
+      expect(find.text('What are you reading?'), findsOneWidget);
       expect(find.text('Start Reading Session'), findsNothing);
     });
   });
 
   group('BookDetailScreen', () {
-    testWidgets('exposes the session control and the book history',
-        (tester) async {
+    testWidgets('exposes the session control and the book history', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 182)]);
       await recordSession('b1', 207, 41);
 
-      await pumpTall(tester, BookDetailScreen(book: _entry('b1', currentPage: 207)));
+      await pumpTall(
+        tester,
+        BookDetailScreen(book: _entry('b1', currentPage: 207)),
+      );
 
       expect(find.text('Start Reading Session'), findsOneWidget);
       expect(find.text('READING HISTORY'), findsOneWidget);
@@ -234,19 +281,27 @@ void main() {
       expect(find.text('41 min'), findsWidgets);
     });
 
-    testWidgets('hides the history section when the book has none',
-        (tester) async {
+    testWidgets('hides the history section when the book has none', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 10)]);
-      await pumpTall(tester, BookDetailScreen(book: _entry('b1', currentPage: 10)));
+      await pumpTall(
+        tester,
+        BookDetailScreen(book: _entry('b1', currentPage: 10)),
+      );
 
       expect(find.text('READING HISTORY'), findsNothing);
       expect(find.text('Start Reading Session'), findsOneWidget);
     });
 
-    testWidgets('shows the history again after a session is ended here',
-        (tester) async {
+    testWidgets('shows the history again after a session is ended here', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 100)]);
-      await pumpTall(tester, BookDetailScreen(book: _entry('b1', currentPage: 100)));
+      await pumpTall(
+        tester,
+        BookDetailScreen(book: _entry('b1', currentPage: 100)),
+      );
       expect(find.text('READING HISTORY'), findsNothing);
 
       await tester.tap(find.text('Start Reading Session'));
@@ -264,8 +319,9 @@ void main() {
   });
 
   group('ReadingHistoryScreen', () {
-    testWidgets('shows an empty state rather than placeholder rows',
-        (tester) async {
+    testWidgets('shows an empty state rather than placeholder rows', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 10)]);
       await pumpTall(tester, const ReadingHistoryScreen());
 
@@ -274,8 +330,9 @@ void main() {
       expect(find.textContaining('Pages'), findsNothing);
     });
 
-    testWidgets('lists real sessions across books, newest first',
-        (tester) async {
+    testWidgets('lists real sessions across books, newest first', (
+      tester,
+    ) async {
       await build([
         _entry('b1', currentPage: 182),
         _entry('b2', currentPage: 5),
@@ -300,15 +357,12 @@ void main() {
           .widgetList<Text>(find.textContaining('Pages '))
           .map((t) => t.data)
           .toList();
-      expect(ranges, [
-        'Pages 207 → 240',
-        'Pages 5 → 30',
-        'Pages 182 → 207',
-      ]);
+      expect(ranges, ['Pages 207 → 240', 'Pages 5 → 30', 'Pages 182 → 207']);
     });
 
-    testWidgets('still renders a session whose book has been removed',
-        (tester) async {
+    testWidgets('still renders a session whose book has been removed', (
+      tester,
+    ) async {
       await build([_entry('b1', currentPage: 100)]);
       await recordSession('b1', 140, 25);
       await state.removeBook('b1');
@@ -333,7 +387,10 @@ void main() {
   group('SessionHistoryList', () {
     testWidgets('renders nothing for an empty list', (tester) async {
       await build([_entry('b1')]);
-      await pumpTall(tester, Scaffold(body: SessionHistoryList(sessions: const [])));
+      await pumpTall(
+        tester,
+        Scaffold(body: SessionHistoryList(sessions: const [])),
+      );
       expect(find.textContaining('Pages'), findsNothing);
     });
 
@@ -350,8 +407,18 @@ void main() {
       expect(find.textContaining('Pages'), findsOneWidget);
       // The heading is the session's own local calendar day.
       const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
       ];
       final local = session.startedAt.toLocal();
       expect(

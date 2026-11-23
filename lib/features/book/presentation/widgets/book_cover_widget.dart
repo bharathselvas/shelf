@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
-import 'package:shelf/core/constants/app_spacing.dart';
 import 'package:shelf/core/theme/app_text_styles.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/core/theme/shelf_colors.dart';
+import 'package:shelf/app/state/shelf_state.dart';
 
 /// Reusable book cover widget with proper aspect ratio.
 /// Displays network image or fallback gradient cover.
-class BookCoverWidget extends StatelessWidget {
+class BookCoverWidget extends StatefulWidget {
   final Book book;
   final double? width;
   final double? height;
@@ -23,17 +23,47 @@ class BookCoverWidget extends StatelessWidget {
   });
 
   @override
+  State<BookCoverWidget> createState() => _BookCoverWidgetState();
+}
+
+class _BookCoverWidgetState extends State<BookCoverWidget> {
+  bool _refreshStarted = false;
+
+  @override
+  void didUpdateWidget(covariant BookCoverWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.book.id != widget.book.id) _refreshStarted = false;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_refreshStarted) return;
+    _refreshStarted = true;
+    final state = context.getInheritedWidgetOfExactType<ShelfScope>()?.notifier;
+    if (state == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final refreshed = await state.refreshStaleBookCover(widget.book.id);
+      if (refreshed && mounted) setState(() {});
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<ShelfScope>();
+    final book = scope?.notifier?.bookById(widget.book.id)?.book ?? widget.book;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
+      borderRadius: BorderRadius.circular(widget.borderRadius),
       child: AspectRatio(
-        aspectRatio: width != null && height != null ? width! / height! : 2 / 3,
-        child: _buildCover(),
+        aspectRatio: widget.width != null && widget.height != null
+            ? widget.width! / widget.height!
+            : 2 / 3,
+        child: _buildCover(book),
       ),
     );
   }
 
-  Widget _buildCover() {
+  Widget _buildCover(Book book) {
     return Image.network(
       book.coverUrl,
       fit: BoxFit.cover,
@@ -347,72 +377,6 @@ class _ActionMenu extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Thin vertical spine shown in the shelf header row.
-class BookSpineWidget extends StatelessWidget {
-  final ShelfBook book;
-  final double width;
-  final double height;
-
-  const BookSpineWidget({
-    super.key,
-    required this.book,
-    this.width = 36,
-    this.height = 100,
-  });
-
-  Color _color(BuildContext context) {
-    var hash = 0;
-    for (final unit in book.id.codeUnits) {
-      hash = (hash * 31 + unit) & 0x7fffffff;
-    }
-    final palette = context.c.coverPalette;
-    return palette[hash % palette.length].first;
-  }
-
-  /// The title ink is chosen per fill, matching the [ShelfColors] pattern for
-  /// ink-on-fill decisions: deterministic swatches must not force one fixed ink
-  /// that is invisible on some of them. The lighter hues (gold `#E9C46A`) need
-  /// dark text, the darker ones need light — decided by the fill's own
-  /// luminance rather than by a separate hardcoded list.
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final color = _color(context);
-    final titleInk = ShelfColors.contrastInk(
-      heatInkHigh: c.heatInkHigh,
-      heatInkLow: c.heatInkLow,
-      on: color,
-    );
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(AppRadii.xs),
-      ),
-      child: RotatedBox(
-        quarterTurns: 3,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              book.title.toUpperCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: titleInk,
-                fontSize: 7,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.0,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

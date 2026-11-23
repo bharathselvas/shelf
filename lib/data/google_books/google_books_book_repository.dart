@@ -366,15 +366,11 @@ class GoogleBooksBookRepository implements BookRepository {
           (imageLinks['thumbnail'] as String?) ??
           (imageLinks['smallThumbnail'] as String?) ??
           '';
-      // Google Books serves these over http at a low zoom; upgrade to
-      // https and zoom=2 so covers stay reasonably sharp on device.
+      // Upgrade insecure URLs, but preserve Google's image parameters. In
+      // particular, changing zoom=1 to zoom=2 can make Google return a valid
+      // "image not available" placeholder for books that do have a cover.
       if (coverUrl.startsWith('http://')) {
         coverUrl = coverUrl.replaceFirst('http://', 'https://');
-      }
-      if (coverUrl.contains('zoom=')) {
-        coverUrl = coverUrl.replaceAll(RegExp(r'zoom=\d'), 'zoom=2');
-      } else if (coverUrl.isNotEmpty && coverUrl.contains('?')) {
-        coverUrl = '$coverUrl&zoom=2';
       }
     } else {
       coverUrl = '';

@@ -17,7 +17,7 @@ unverified suspicions are marked as such.
 
 ## 1. Navigation
 
-A single root shell, `ShelfRootScreen` (`lib/main.dart:463`), holds four screens
+A single root shell, `ShelfRootScreen`, holds five screens
 in an `IndexedStack` with a custom bottom navigation bar (`_ShelfBottomNav`,
 `lib/main.dart:495`). Tab state is local (`_selectedIndex`), so tab switches
 preserve scroll position and in-progress state.
@@ -26,11 +26,13 @@ preserve scroll position and in-progress state.
 | --- | --- | --- |
 | Home | `HomeScreen` | `lib/features/home/presentation/screens/home_screen.dart` |
 | Shelf | `ShelfScreen` | `lib/features/shelf/presentation/screens/shelf_screen.dart` |
+| Quotes | `QuotesScreen` | `lib/features/quotes/presentation/screens/quotes_screen.dart` |
 | Analytics | `AnalyticsScreen` | `lib/features/analytics/presentation/screens/analytics_screen.dart` |
 | Profile | `ProfileScreen` | `lib/features/profile/presentation/screens/profile_screen.dart` |
 
-Navigation labels are `Home`, `Shelf`, `Analytics`, `Profile`
-(`lib/main.dart:527-548`).
+Navigation labels are `Home`, `Shelf`, `Quotes`, `Analytics`, `Profile`.
+The bottom navigation is a floating, blurred translucent panel with a moving
+selected-tab indicator. High-contrast mode uses opaque semantic surfaces.
 
 Pushed (non-tab) routes include `SettingsScreen`, `ReadingHistoryScreen`,
 `GoalsScreen`, and `BookDetailScreen`.
@@ -81,6 +83,12 @@ using 300 or 800 will silently fall back.
 `TextStyle` is immutable, so these are `static final` built once, deliberately,
 because they are read inside `GridView`/`ListView` `itemBuilder`s.
 
+### Book Detail typography exception
+
+The approved Book Detail redesign adds `AppTextStyles.editorialTitle`, a
+centralized system-serif display role used only for the book title and saved
+quote text. All other app typography remains bundled Inter.
+
 ---
 
 ## 3. Colour
@@ -99,6 +107,16 @@ values change, so no screen needs redesigning to be readable in dark mode.
 `ShelfColors.of` falls back to the light palette when rendered outside a themed
 subtree, so a bare `MaterialApp` in a test still gets readable colours.
 
+### Current brand palette (2026-11-07)
+
+At the owner's request, the earlier purple treatment is superseded by a
+pure-white and blue-purple (blurple) treatment. Light page and card surfaces
+are `#FFFFFF`; the primary accent is `#5B5CE2`; selected content uses pale
+lavender `#E8E8FF`. Dark appearance retains deep blue-purple surfaces with coordinated blurple
+accents. The Shelf open-book/S launcher mark is stored at
+`assets/branding/shelf-app-icon.png` and in Android density resources under
+`android/app/src/main/res/mipmap-*/ic_launcher.png`.
+
 Role tokens include: `ink`, `inkSecondary`, `inkTertiary`, `onPrimary`, `card`,
 `cardMuted`, `sheet`, `border`, `divider`, `track`, `primary`,
 `primaryContainer`, `onPrimaryContainer`, `onPrimaryContainerMuted`,
@@ -106,9 +124,12 @@ Role tokens include: `ink`, `inkSecondary`, `inkTertiary`, `onPrimary`, `card`,
 `wantTag` / `wantTagBg`, `danger` / `dangerBg`, `success` / `successBg`,
 `chartLine`, `chartSecondary`, and categorical chart hues for the genre donut.
 
-`onPrimaryContainerMuted` exists for a measured reason, recorded in the source:
-`inkSecondary` measured **4.19:1** on the light `primaryContainer`, below the
-4.5:1 floor, so borrowing the page-level ink cost contrast wherever it happened.
+`onPrimaryContainerMuted` provides supporting text tuned for highlighted
+containers; it does not borrow the page-level `inkSecondary` role.
+
+Book Detail additionally uses the semantic `bookDetailCanvas` and
+`bookDetailSurface` roles. The canvas is warm off-white in light appearance and
+AMOLED black in dark appearance; its raised surface remains opaque in both.
 
 ---
 
@@ -156,13 +177,60 @@ one:
 | `TodaySummary` (today/streak cards) | `features/home/.../today_summary.dart` |
 | `ReadingProgressBar` | `features/home/.../reading_progress_bar.dart` |
 | `PageStepperWidget` | `features/home/.../page_stepper_widget.dart` |
-| `MonthlyActivityHeatmap` (monthly activity grid + legend) | `features/analytics/.../monthly_activity_heatmap.dart` |
-| `SelectedDayDetail` (the tapped day's sessions) | `features/analytics/.../selected_day_detail.dart` |
+| `ReadingHeatmap` (profile week grid + year selector) | `features/profile/.../reading_heatmap.dart` |
 | `MonthlyBars`, `PaceChart`, `GenreDonutChart` | `features/analytics/.../` |
 | `ReadingSessionPanel`, `SessionEditorForm` | `features/session/.../` |
 | `BookContentSections`, `BookContentEditor` | `features/book/.../` |
+| `BookAcquisitionSection`, `SourcePicker` | `features/book/.../book_acquisition_section.dart` |
 | `ProfileDashboard` | `features/profile/.../` |
 | `GoalEditor` | `features/goals/.../` |
+| Quote collection and share studio | `features/quotes/.../quotes_screen.dart` |
+
+### Quote collection
+
+Quotes have a dedicated tab that gathers locally saved quotes from every book
+and reader-written personal quotes. The collection can shuffle, browse a cover
+grid by book (including Personal), or show favorites. Selecting a book opens
+only its matching quotes; the animated arrangement selector has no selected
+check or ripple. A collapsible search matches quote text, book title, and
+author. Selecting a quote opens an image editor with cover-derived and
+additional preset colors, a subtle-gradient option, and font-style options.
+The square, sharp-corner PNG can be shared or saved to Gallery. Typography
+remains within bundled Inter styles, and quote text remains local.
+
+### Home
+
+Home shows a greeting/date and profile shortcut, today's reading-goal ring and
+streak, a currently-reading card with a session action, manual page logging,
+the Want-to-read shelf, and the daily saved quote. The goal display uses a
+20-minute presentation-only default; completed session minutes are split over
+local calendar days, including sessions crossing midnight. The current-reading
+card reflows to a vertical layout at large text scales.
+
+### Profile / Stats
+
+The Profile screen keeps the editable reader identity and places a daily
+reading-goal hero first, followed by the yearly Reading activity card, book
+source totals, status-based cover rows, and a seven-day activity chart. The
+heatmap uses a number-free, Monday-first 52-week grid for the current year;
+historical year chips show that calendar year. Session time is split over local
+calendar days. Source totals stay grouped by currency, spending uses acquisition
+dates, and selecting a source opens the Shelf filtered to it.
+
+### Book Detail
+
+The approved editorial detail uses a cover-tinted, blurred backdrop behind a
+sharp cover, a centralized serif title, and one session-first primary action.
+Progress is read-only on this screen and shown as a page count and bar; total
+pages have a separate edit action. Current-page changes remain on Home.
+Finishing is in the overflow menu only after progress exceeds 90%. The
+acquisition summary opens a reusable source editor. Catalogue page-count
+lookup falls back to one manual entry for saved books with no known count.
+Review and quote data remain private and local.
+
+This design adds persistent acquisition fields and is distinct from the
+Google Books catalogue's retail/list price. The local schema is v6 and transfer
+format v5; earlier backups import with Bought/USD defaults and no price/date.
 
 ---
 
@@ -202,68 +270,25 @@ force-stop/restart (verified on-device).
 
 ---
 
-## 7. The monthly reading activity heatmap
+## 7. The Profile reading activity heatmap
 
-The Analytics screen's single view of *when* the reader reads. One card,
-headed "READING ACTIVITY", holding a month-shaped grid of small rounded
-squares whose fill is that day's reading intensity.
+The Profile card is titled "Reading activity" and contains a horizontally
+scrollable, number-free 52-week grid. The current year ends at today; past years
+show their calendar year. Month labels sit above the week containing each
+month's first days, and weekday labels are shown for Monday, Wednesday and
+Friday. Today's cell has an outline, and future cells are faint.
 
-**What a day is.** A day is active when at least one persisted reading session
-*started* on that local calendar day. The day's figures are the sum of
-`ended_at - started_at` for duration, the sum of `max(end_page - start_page, 0)`
-for pages, and the count of sessions. The source is the `reading_sessions`
-table and nothing else — page *progress* (`shelf_entries.current_page`) is a
-reader's current position, not a history of reading, so it is never summed
-alongside the session pages.
+The grid is painted in one `CustomPainter`; its semantics expose the date and
+minutes for each past or current day. Tapping a cell shows its daily summary and
+the sessions overlapping that local calendar day. Minutes from a session
+crossing midnight are apportioned across both days. Intensity is scaled to the
+20-minute presentation-only daily goal. The legend and textual annual stats sit
+below the grid; when no sessions exist the empty message and start-session
+action remain visible.
 
-**Where the definition lives.** `lib/domain/services/activity_intensity.dart`,
-in the domain layer, because the scale is a statement about the reader's data
-rather than about how it is drawn. The widget and the legend both ask it, so a
-band cannot be defined twice with two meanings.
-
-**The bands are absolute.**
-
-| band | minutes | meaning |
-|------|---------|---------|
-| 0 | 0 | no reading |
-| 1 | 1–15 | light |
-| 2 | 16–30 | moderate |
-| 3 | 31–60 | heavy |
-| 4 | 60+ | highest |
-
-Absolute, not relative to the reader's best day: a relative scale would show a
-reader with one 12-minute session as their "busiest ever", which claims a
-record the data does not support. Because the bands are absolute, a colour
-means the same amount of reading in every month, so two months can be compared.
-
-**Local days, not UTC days.** The repository groups on
-`date(started_at, 'localtime')`, which converts each stored UTC instant to the
-reader's own day *before* grouping. A session started at 23:40 local stays in
-the evening it was read, and the conversion is applied to the instant itself, so
-it stays correct across daylight-saving transitions.
-
-**A session crossing midnight** is attributed in full to the day it *started*.
-Splitting it would either double-count its time or invent a session that was
-never recorded.
-
-**The grid is Monday-first**, shaped like the month it shows: the first day
-sits in the column of its own weekday, the last week is completed with blank
-positions, and the days outside the month are blank rather than cells for
-another month's dates.
-
-**Month navigation** is a pair of arrows beside the month name. The current
-month is the newest selectable month — there is no reading recorded in the
-future — so the forward control is disabled there, and the month is *clamped*
-as well, so the guarantee does not rest on the control being disabled.
-
-**Tapping a day** selects it and shows that day's sessions beneath the grid:
-the date, the session count, the duration and the pages, and each session's
-book. A day with no reading says so honestly rather than showing zeroes.
-
-**Day numbers** are shown when they fit the cell at the reader's current text
-scale, and dropped when they do not. They are never shrunk below the size the
-reader asked for; the date remains available from the tooltip, the semantics
-and the selected-day detail.
+Analytics no longer displays the old month heatmap. Its small Reading activity
+row links to the Profile heatmap instead. The legacy monthly widget remains in
+the codebase for its isolated tests but is not mounted in Analytics.
 
 ---
 
@@ -272,9 +297,8 @@ and the selected-day detail.
 Charting uses `fl_chart ^0.69.0`. Charts are custom-drawn widgets under
 `features/analytics/presentation/widgets/`, themed through `ShelfColors`
 chart roles (`chartLine`, `chartSecondary`, categorical hues), not left on
-library defaults. Aggregates are computed as SQL `GROUP BY` queries in the
-repository so the heatmap costs one grouped scan per range instead of loading a
-year of sessions into Dart.
+library defaults. The Profile heatmap aggregates local-day session minutes in a
+pure domain function and paints the grid in a single canvas.
 
 ---
 

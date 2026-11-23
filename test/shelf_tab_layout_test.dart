@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
+import 'package:shelf/core/constants/app_spacing.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
@@ -88,13 +89,15 @@ void main() {
       expect(
         (topOf(tester, 'Sort') - topOf(tester, 'All')).abs(),
         lessThan(12),
-        reason: 'the sort control should share the row with the tabs when '
+        reason:
+            'the sort control should share the row with the tabs when '
             'there is room',
       );
     });
 
-    testWidgets('give the sort control its own row when they do not fit',
-        (tester) async {
+    testWidgets('give the sort control its own row when they do not fit', (
+      tester,
+    ) async {
       // 354dp: the pair needs more than that, so they cannot share a row.
       await pumpAt(tester, width: 354);
 
@@ -107,7 +110,8 @@ void main() {
       expect(
         topOf(tester, 'Sort'),
         lessThan(topOf(tester, 'All')),
-        reason: 'the sort control must move onto a line of its own above the '
+        reason:
+            'the sort control must move onto a line of its own above the '
             'tabs, rather than being squeezed into the tabs\' row',
       );
     });
@@ -154,7 +158,13 @@ void main() {
     testWidgets('no overflow at 354dp with 200% text', (tester) async {
       await pumpAt(tester, width: 354, textScale: 2.0);
       expect(tester.takeException(), isNull);
-      for (final label in ['All', 'Want to Read', 'Reading', 'Finished', 'Sort']) {
+      for (final label in [
+        'All',
+        'Want to Read',
+        'Reading',
+        'Finished',
+        'Sort',
+      ]) {
         expect(find.text(label), findsOneWidget, reason: '$label must survive');
       }
     });
@@ -186,5 +196,20 @@ void main() {
       )..layout();
       expect(measured, greaterThan(painter.width));
     });
+  });
+
+  testWidgets('keeps the add-book target at the trailing edge', (tester) async {
+    await pumpAt(tester, width: 354);
+
+    final addButton = tester.getRect(find.byTooltip('Add a book'));
+    expect(addButton.right, closeTo(354 - AppSpacing.screenPadding, 0.1));
+    expect(addButton.width, greaterThanOrEqualTo(48));
+    final addIcon = tester.widget<Icon>(
+      find.descendant(
+        of: find.byTooltip('Add a book'),
+        matching: find.byIcon(Icons.add),
+      ),
+    );
+    expect(addIcon.size, 20);
   });
 }

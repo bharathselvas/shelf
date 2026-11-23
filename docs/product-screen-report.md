@@ -16,7 +16,7 @@ tracks books, reading progress, completed reading sessions, goals, and private
 book-related notes. It is not an ebook reader: it records reading rather than
 displaying book text.
 
-- **Persistence:** SQLite on the device. The current schema is version 4.
+- **Persistence:** SQLite on the device. The current schema is version 5.
 - **Accounts and cloud:** No account, sign-in, cloud backend, or sync.
 - **Book discovery:** Google Books is an optional online catalogue search.
   Searching sends the query to Google. A selected result is saved locally, and
@@ -340,7 +340,7 @@ custom metrics.
 - Import a JSON backup. The app parses and validates it first, previews what it
   contains, then asks before replacing current data. Import is transactional;
   a failed import should leave the existing library intact.
-- The transfer format currently writes version 3 and accepts versions 1–3.
+- The transfer format currently writes version 4 and accepts versions 1–4.
   It includes books/metadata, shelf status/progress, profile/settings,
   sessions, goals, notes, bookmarks, quotes, and reviews.
 - Exported files are plaintext. Treat them as private data.

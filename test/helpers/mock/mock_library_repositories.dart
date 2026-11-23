@@ -122,6 +122,7 @@ class MockBookQuoteRepository implements BookQuoteRepository {
     : _quotes = List<Quote>.of(seed ?? const []);
 
   final List<Quote> _quotes;
+  final List<PersonalQuote> _personalQuotes = [];
 
   List<Quote> _sortedNewestFirst() {
     final copy = List<Quote>.of(_quotes);
@@ -169,6 +170,45 @@ class MockBookQuoteRepository implements BookQuoteRepository {
 
   @override
   Future<List<Quote>> allQuotes() async => _sortedNewestFirst();
+
+  @override
+  Future<List<PersonalQuote>> allPersonalQuotes() async =>
+      List<PersonalQuote>.of(_personalQuotes);
+
+  @override
+  Future<void> addPersonalQuote(PersonalQuote quote) async {
+    if (_personalQuotes.any((saved) => saved.id == quote.id)) {
+      throw StateError('Duplicate personal quote id: ${quote.id}');
+    }
+    _personalQuotes.add(quote);
+  }
+
+  @override
+  Future<bool> deletePersonalQuote(String id) async {
+    final before = _personalQuotes.length;
+    _personalQuotes.removeWhere((quote) => quote.id == id);
+    return before != _personalQuotes.length;
+  }
+
+  @override
+  Future<bool> setFavorite({
+    required String id,
+    required bool isFavorite,
+  }) async {
+    final quoteIndex = _quotes.indexWhere((quote) => quote.id == id);
+    if (quoteIndex != -1) {
+      _quotes[quoteIndex] = _quotes[quoteIndex].copyWith(
+        isFavorite: isFavorite,
+      );
+      return true;
+    }
+    final personalIndex = _personalQuotes.indexWhere((quote) => quote.id == id);
+    if (personalIndex == -1) return false;
+    _personalQuotes[personalIndex] = _personalQuotes[personalIndex].copyWith(
+      isFavorite: isFavorite,
+    );
+    return true;
+  }
 }
 
 class MockBookReviewRepository implements BookReviewRepository {
@@ -224,7 +264,9 @@ class MockReadingGoalRepository implements ReadingGoalRepository {
       if (byYear != 0) return byYear;
       // NULL months (yearly goals) sort first, matching the SQL ordering.
       final byMonth = (b.month ?? -1).compareTo(a.month ?? -1);
-      return byMonth != 0 ? byMonth : a.type.storageKey.compareTo(b.type.storageKey);
+      return byMonth != 0
+          ? byMonth
+          : a.type.storageKey.compareTo(b.type.storageKey);
     });
     return copy;
   }

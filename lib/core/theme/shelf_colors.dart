@@ -21,6 +21,9 @@ import 'app_colors.dart';
 class ShelfColors extends ThemeExtension<ShelfColors> {
   const ShelfColors({
     required this.brightness,
+    required this.bookDetailCanvas,
+    required this.bookDetailSurface,
+    required this.profileCanvas,
     required this.ink,
     required this.inkSecondary,
     required this.inkTertiary,
@@ -56,14 +59,19 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     required this.heatInkLow,
     required this.heatInkHigh,
     required this.navInactive,
+    required this.navigationGlass,
+    required this.navigationIndicatorGlass,
     required this.coverFallbackInk,
     required this.coverFallbackInkMuted,
     required this.coverPalette,
   });
 
-  /// Warm, paper-like light palette for Shelf's reading-journal identity.
+  /// Pure-white light palette with Shelf's vibrant blue-purple brand accent.
   static const ShelfColors light = ShelfColors(
     brightness: Brightness.light,
+    bookDetailCanvas: AppColors.bookDetailCanvasLight,
+    bookDetailSurface: AppColors.bookDetailSurfaceLight,
+    profileCanvas: AppColors.bookDetailCanvasLight,
     ink: AppColors.textPrimary,
     inkSecondary: AppColors.textSecondary,
     inkTertiary: AppColors.textTertiary,
@@ -76,14 +84,14 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     track: AppColors.progressTrack,
     primary: AppColors.primary,
     primaryContainer: AppColors.primaryLight,
-    onPrimaryContainer: Color(0xFF254733),
-    onPrimaryContainerMuted: Color(0xFF31523D),
+    onPrimaryContainer: Color(0xFF312E81),
+    onPrimaryContainerMuted: Color(0xFF433E83),
     readingTag: AppColors.tagReading,
-    readingTagBg: Color(0x1A3F6B52),
+    readingTagBg: Color(0x1A5B5CE2),
     finishedTag: AppColors.tagFinished,
-    finishedTagBg: Color(0x1A3E7654),
+    finishedTagBg: Color(0x1A237A57),
     wantTag: AppColors.tagWantToRead,
-    wantTagBg: Color(0x1A8A5A16),
+    wantTagBg: Color(0x1A8B5A00),
     danger: AppColors.errorRed,
     dangerBg: AppColors.errorRedBg,
     success: AppColors.streak,
@@ -101,14 +109,19 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     heatInkLow: Colors.white,
     heatInkHigh: AppColors.textPrimary,
     navInactive: AppColors.navInactive,
+    navigationGlass: AppColors.navigationGlassLight,
+    navigationIndicatorGlass: AppColors.navigationIndicatorGlassLight,
     coverFallbackInk: Colors.white,
     coverFallbackInkMuted: Color(0xB3FFFFFF),
     coverPalette: _lightCoverPalette,
   );
 
-  /// Deep botanical dark palette, designed as surfaces rather than inversion.
+  /// Deep blue-purple dark palette, designed as surfaces rather than inversion.
   static const ShelfColors dark = ShelfColors(
     brightness: Brightness.dark,
+    bookDetailCanvas: AppColors.bookDetailCanvasDark,
+    bookDetailSurface: AppColors.bookDetailSurfaceDark,
+    profileCanvas: AppColors.bookDetailCanvasDark,
     ink: AppColors.textPrimaryDark,
     inkSecondary: AppColors.textSecondaryDark,
     inkTertiary: AppColors.textTertiaryDark,
@@ -120,38 +133,43 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     divider: AppColors.dividerDark,
     track: AppColors.progressTrackDark,
     primary: AppColors.primaryDark,
-    primaryContainer: Color(0xFF294634),
-    onPrimaryContainer: Color(0xFFC5EBCB),
-    onPrimaryContainerMuted: Color(0xFFA8CCAD),
-    readingTag: Color(0xFF9CC6A5),
-    readingTagBg: Color(0x2E9CC6A5),
-    finishedTag: Color(0xFF91D4A0),
-    finishedTagBg: Color(0x2691D4A0),
+    primaryContainer: Color(0xFF312E81),
+    onPrimaryContainer: Color(0xFFEEF2FF),
+    onPrimaryContainerMuted: Color(0xFFC7D2FE),
+    readingTag: Color(0xFFA5B4FC),
+    readingTagBg: Color(0x2EA5B4FC),
+    finishedTag: Color(0xFF75D8AE),
+    finishedTagBg: Color(0x2675D8AE),
     wantTag: Color(0xFFF1C77A),
     wantTagBg: Color(0x26F1C77A),
     danger: AppColors.errorRedDark,
     dangerBg: Color(0x335C201B),
-    success: Color(0xFF91D4A0),
-    successBg: Color(0x26254832),
-    chartLine: Color(0xFF9CC6A5),
-    chartSecondary: Color(0xFFB9D4BC),
+    success: Color(0xFF75D8AE),
+    successBg: Color(0x2630755B),
+    chartLine: Color(0xFFA5B4FC),
+    chartSecondary: Color(0xFFC7D2FE),
     chartSeries: _darkChartSeries,
     // In dark mode the scale has to run light-ward as intensity rises, or the
     // busiest days would read as the emptiest cells.
     heatEmpty: AppColors.surfaceVariantDark,
-    heatLow: Color(0xFF35513C),
-    heatMid: Color(0xFF4B7355),
-    heatHigh: Color(0xFF74A77F),
-    heatMax: Color(0xFFA8D7AF),
+    heatLow: Color(0xFF312E81),
+    heatMid: Color(0xFF4F46E5),
+    heatHigh: Color(0xFFA5B4FC),
+    heatMax: Color(0xFFC7D2FE),
     heatInkLow: Colors.white,
     heatInkHigh: Color(0xFF16161A),
     navInactive: AppColors.textTertiaryDark,
+    navigationGlass: AppColors.navigationGlassDark,
+    navigationIndicatorGlass: AppColors.navigationIndicatorGlassDark,
     coverFallbackInk: Colors.white,
     coverFallbackInkMuted: Color(0xB3FFFFFF),
     coverPalette: _darkCoverPalette,
   );
 
   final Brightness brightness;
+  final Color bookDetailCanvas;
+  final Color bookDetailSurface;
+  final Color profileCanvas;
 
   /// Semantic page canvas, primary content surface, and muted grouping role.
   Color get surfaceCanvas => brightness == Brightness.dark
@@ -200,10 +218,8 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
 
   /// Supporting ink on [primaryContainer] — labels beside a highlighted value.
   ///
-  /// Exists so widgets filling a container with [primaryContainer] use that
-  /// container's ink pair rather than borrowing the page-level `inkSecondary`.
-  /// `inkSecondary` measured **4.19:1** on the light container, under the 4.5:1
-  /// floor, so the borrowing was quietly costing contrast wherever it happened.
+  /// This token provides supporting copy that stays readable on the pale blue
+  /// container without borrowing the page-level `inkSecondary`.
   final Color onPrimaryContainerMuted;
 
   /// Reading-status tag foregrounds and their tinted backgrounds.
@@ -232,32 +248,27 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
   /// well as readable, and that requirement is theme-dependent in a way a
   /// single colour never is.
   ///
-  /// These were previously hardcoded in the donut widget as one fixed trio.
-  /// That worked on white and silently broke on the dark card: the plum slice
-  /// (`#4E347A`) measured **1.7:1** against `#1C1C22` — below the 3:1 floor for
-  /// non-text content — so one third of the chart was simply not there in dark
-  /// mode, with its legend swatch to match. The dark trio below lightens each
-  /// hue instead, clearing 7:1, so a slice is visible on both surfaces.
+  /// Categorical colours are explicitly paired for white and dark blue-purple
+  /// surfaces so every slice stays distinguishable in either appearance.
   ///
   /// Categorical palettes cannot be derived by a formula, so this is a real
   /// token with a real light/dark pair rather than a computed one. Consumers
   /// cycle it by index.
   final List<Color> chartSeries;
 
-  /// One hue per named donut slice: botanical, terracotta, slate.
+  /// One hue per named donut slice: blue, terracotta, slate.
   ///
-  /// On the white card these measure 3.8:1, 3.9:1 and 10.0:1 — all above the
-  /// 3:1 floor for graphical objects, which is the correct bar for a chart
-  /// fill. This is the palette the Figma design specifies, kept unchanged.
+  /// Each hue contrasts with the white card above the 3:1 floor for graphical
+  /// objects. Keep the trio distinct so adjacent chart categories stay clear.
   static const List<Color> _lightChartSeries = [
     AppColors.chartPrimary,
     AppColors.donutNonFiction,
     AppColors.donutSciFi,
   ];
 
-  /// The dark counterpart: the same three hues, lightened to sit on `#1C1C22`.
+  /// The dark counterpart uses lighter hues for the deep blue-purple surface.
   static const List<Color> _darkChartSeries = [
-    Color(0xFF9CC6A5), // botanical
+    Color(0xFFA5B4FC), // blue-purple
     Color(0xFFF0AF83), // terracotta
     Color(0xFFACBFDD), // slate
   ];
@@ -280,6 +291,10 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
 
   final Color navInactive;
 
+  /// Translucent navigation pane and selected-tab glass treatments.
+  final Color navigationGlass;
+  final Color navigationIndicatorGlass;
+
   /// Ink for the generated fallback book covers, which are always dark
   /// gradients in both themes.
   final Color coverFallbackInk;
@@ -296,7 +311,7 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
   final List<List<Color>> coverPalette;
 
   static const List<List<Color>> _lightCoverPalette = [
-    [Color(0xFF3F6B52), Color(0xFF254733)],
+    [Color(0xFF5B5CE2), Color(0xFF312E81)],
     [Color(0xFF647A9C), Color(0xFF394B68)],
     [Color(0xFFB66A3B), Color(0xFF7C4022)],
     [Color(0xFF715D7D), Color(0xFF44364D)],
@@ -305,7 +320,7 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
   ];
 
   static const List<List<Color>> _darkCoverPalette = [
-    [Color(0xFF5E9470), Color(0xFF294634)],
+    [Color(0xFF818CF8), Color(0xFF312E81)],
     [Color(0xFF8298BC), Color(0xFF3C4F70)],
     [Color(0xFFD28B5A), Color(0xFF764327)],
     [Color(0xFF9A84AB), Color(0xFF4C3C56)],
@@ -318,19 +333,16 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
 
   /// Foreground ink for text drawn on the heat cell at [level].
   ///
-  /// Decided from the fill's own WCAG relative luminance rather than from the
-  /// intensity index. An index rule cannot be right for both palettes: in the
-  /// light theme even the *lowest* fills are near-white (`#E6E3FB`), where white
-  /// ink measured 1.1:1, while in the dark theme the *highest* fill is
-  /// `#A9A2F2`, where white measured 2.3:1. Deriving the choice from the fill
-  /// makes both correct by construction, and keeps them correct if the ramp is
-  /// ever retuned.
+  /// Selected from the fill's own WCAG relative luminance rather than from the
+  /// intensity index. The light ramp darkens and the dark ramp lightens, so
+  /// deriving foreground ink from each fill keeps day labels legible if either
+  /// palette is retuned.
   Color heatInkFor(int level) => heatInkOn(heatScale[level.clamp(0, 4)]);
 
   /// Whichever of [heatInkLow] / [heatInkHigh] reads better on [fill].
   ///
   /// Falls back to [heatInkHigh] (near-black) when neither ink clears the WCAG
-  /// AA 4.5:1 bar, because near-black on a mid-tone violet is the better of the
+  /// AA 4.5:1 bar, because near-black on a mid-tone blue is the better of the
   /// two and a day number must stay legible.
   Color heatInkOn(Color fill) {
     final l = _relativeLuminance(fill);
@@ -379,6 +391,9 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
   @override
   ShelfColors copyWith({
     Brightness? brightness,
+    Color? bookDetailCanvas,
+    Color? bookDetailSurface,
+    Color? profileCanvas,
     Color? ink,
     Color? inkSecondary,
     Color? inkTertiary,
@@ -414,12 +429,17 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     Color? heatInkLow,
     Color? heatInkHigh,
     Color? navInactive,
+    Color? navigationGlass,
+    Color? navigationIndicatorGlass,
     Color? coverFallbackInk,
     Color? coverFallbackInkMuted,
     List<List<Color>>? coverPalette,
   }) {
     return ShelfColors(
       brightness: brightness ?? this.brightness,
+      bookDetailCanvas: bookDetailCanvas ?? this.bookDetailCanvas,
+      bookDetailSurface: bookDetailSurface ?? this.bookDetailSurface,
+      profileCanvas: profileCanvas ?? this.profileCanvas,
       ink: ink ?? this.ink,
       inkSecondary: inkSecondary ?? this.inkSecondary,
       inkTertiary: inkTertiary ?? this.inkTertiary,
@@ -456,6 +476,9 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
       heatInkLow: heatInkLow ?? this.heatInkLow,
       heatInkHigh: heatInkHigh ?? this.heatInkHigh,
       navInactive: navInactive ?? this.navInactive,
+      navigationGlass: navigationGlass ?? this.navigationGlass,
+      navigationIndicatorGlass:
+          navigationIndicatorGlass ?? this.navigationIndicatorGlass,
       coverFallbackInk: coverFallbackInk ?? this.coverFallbackInk,
       coverFallbackInkMuted:
           coverFallbackInkMuted ?? this.coverFallbackInkMuted,

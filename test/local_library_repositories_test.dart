@@ -28,48 +28,51 @@ void main() {
   setUpAll(ensureSqliteForTests);
 
   group('schema', () {
-    test('a fresh database has every table and index at the current version', () {
-      final db = openInMemoryShelfDatabase();
-      addTearDown(db.dispose);
+    test(
+      'a fresh database has every table and index at the current version',
+      () {
+        final db = openInMemoryShelfDatabase();
+        addTearDown(db.dispose);
 
-      final tables = db
-          .select("SELECT name FROM sqlite_master WHERE type='table'")
-          .map((r) => r['name'])
-          .toSet();
-      for (final table in [
-        'books',
-        'shelf_entries',
-        'profiles',
-        'settings',
-        'reading_sessions',
-        'reading_goals',
-        'book_notes',
-        'bookmarks',
-        'book_quotes',
-        'book_reviews',
-      ]) {
-        expect(tables, contains(table), reason: table);
-      }
+        final tables = db
+            .select("SELECT name FROM sqlite_master WHERE type='table'")
+            .map((r) => r['name'])
+            .toSet();
+        for (final table in [
+          'books',
+          'shelf_entries',
+          'profiles',
+          'settings',
+          'reading_sessions',
+          'reading_goals',
+          'book_notes',
+          'bookmarks',
+          'book_quotes',
+          'book_reviews',
+        ]) {
+          expect(tables, contains(table), reason: table);
+        }
 
-      final indexes = db
-          .select("SELECT name FROM sqlite_master WHERE type='index'")
-          .map((r) => r['name'])
-          .toSet();
-      for (final index in [
-        'idx_reading_goals_slot',
-        'idx_book_notes_book_id',
-        'idx_bookmarks_book_id',
-        'idx_book_quotes_book_id',
-      ]) {
-        expect(indexes, contains(index), reason: index);
-      }
+        final indexes = db
+            .select("SELECT name FROM sqlite_master WHERE type='index'")
+            .map((r) => r['name'])
+            .toSet();
+        for (final index in [
+          'idx_reading_goals_slot',
+          'idx_book_notes_book_id',
+          'idx_bookmarks_book_id',
+          'idx_book_quotes_book_id',
+        ]) {
+          expect(indexes, contains(index), reason: index);
+        }
 
-      expect(
-        db.select('PRAGMA foreign_keys').first.values.first,
-        1,
-        reason: 'foreign keys must be enforced on every connection',
-      );
-    });
+        expect(
+          db.select('PRAGMA foreign_keys').first.values.first,
+          1,
+          reason: 'foreign keys must be enforced on every connection',
+        );
+      },
+    );
 
     test('v3 -> v4 adds tables without touching existing rows', () {
       final dir = Directory.systemTemp.createTempSync('shelf_v3_');
@@ -84,9 +87,13 @@ void main() {
       db.execute('''CREATE TABLE shelf_entries (book_id TEXT PRIMARY KEY
         REFERENCES books(id) ON DELETE CASCADE, status TEXT NOT NULL,
         current_page INTEGER NOT NULL)''');
-      db.execute('''CREATE TABLE profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL,
-        avatar_url TEXT NOT NULL, member_since TEXT NOT NULL)''');
-      db.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      db.execute(
+        '''CREATE TABLE profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+        avatar_url TEXT NOT NULL, member_since TEXT NOT NULL)''',
+      );
+      db.execute(
+        'CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+      );
       db.execute('''CREATE TABLE reading_sessions (id TEXT PRIMARY KEY,
         book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
         started_at TEXT NOT NULL, ended_at TEXT NOT NULL, start_page INTEGER NOT NULL,
@@ -102,12 +109,20 @@ void main() {
 
       db = sqlite3.open(file.path);
       migrateShelfDatabase(db);
-      expect(db.select('PRAGMA user_version').first.values.first, 4);
       expect(
-        db.select('SELECT current_page FROM shelf_entries').single['current_page'],
+        db.select('PRAGMA user_version').first.values.first,
+        shelfSchemaVersion,
+      );
+      expect(
+        db
+            .select('SELECT current_page FROM shelf_entries')
+            .single['current_page'],
         42,
       );
-      expect(db.select('SELECT COUNT(*) c FROM reading_sessions').single['c'], 1);
+      expect(
+        db.select('SELECT COUNT(*) c FROM reading_sessions').single['c'],
+        1,
+      );
       for (final table in [
         'reading_goals',
         'book_notes',
@@ -252,10 +267,11 @@ void main() {
           ),
         );
       }
-      expect(
-        (await repo.bookmarksForBook(_bookId)).map((b) => b.page),
-        [10, 20, 30],
-      );
+      expect((await repo.bookmarksForBook(_bookId)).map((b) => b.page), [
+        10,
+        20,
+        30,
+      ]);
 
       expect(await repo.bookmarkAt(_bookId, 20), isNotNull);
       expect(await repo.deleteBookmark('bm20'), isTrue);
@@ -347,6 +363,66 @@ void main() {
         Quote(id: 'q', bookId: _bookId, text: 'x', createdAt: _created),
       );
       expect((await repo.quotesForBook(_bookId)).single.page, isNull);
+    });
+
+    test('V4 quotes upgrade with favorites defaulted off', () async {
+      final oldDb = sqlite3.open(':memory:');
+      addTearDown(oldDb.dispose);
+      oldDb.execute('CREATE TABLE books (id TEXT PRIMARY KEY)');
+      oldDb.execute('''
+        CREATE TABLE book_quotes (
+          id TEXT PRIMARY KEY,
+          book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+          text TEXT NOT NULL,
+          page INTEGER,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )''');
+      oldDb.execute("INSERT INTO books VALUES ('b')");
+      oldDb.execute(
+        "INSERT INTO book_quotes VALUES "
+        "('q', 'b', 'Saved before upgrade', NULL, '2026-01-01T00:00:00Z', "
+        "'2026-01-01T00:00:00Z')",
+      );
+      oldDb.execute('PRAGMA user_version = 4');
+
+      migrateShelfDatabase(oldDb);
+
+      expect(
+        (await LocalBookQuoteRepository(oldDb).allQuotes()).single.isFavorite,
+        isFalse,
+      );
+      expect(
+        oldDb.select('PRAGMA user_version').single.values.first,
+        shelfSchemaVersion,
+      );
+    });
+
+    test('favorites and personal quotes persist in SQLite', () async {
+      await repo.addQuote(
+        Quote(
+          id: 'q-fav',
+          bookId: _bookId,
+          text: 'Keep this',
+          createdAt: _created,
+        ),
+      );
+      expect(await repo.setFavorite(id: 'q-fav', isFavorite: true), isTrue);
+      expect((await repo.getQuote('q-fav'))!.isFavorite, isTrue);
+
+      final personal = PersonalQuote(
+        id: 'personal-1',
+        text: 'A line from me.',
+        createdAt: _created,
+      );
+      await repo.addPersonalQuote(personal);
+      expect(
+        await repo.setFavorite(id: 'personal-1', isFavorite: true),
+        isTrue,
+      );
+      expect((await repo.allPersonalQuotes()).single.isFavorite, isTrue);
+      expect(await repo.deletePersonalQuote('personal-1'), isTrue);
+      expect(await repo.allPersonalQuotes(), isEmpty);
     });
 
     test('quotes cascade with their book', () async {
@@ -494,44 +570,49 @@ void main() {
       expect(await repo.getGoals(), hasLength(4));
     });
 
-    test('goalForType finds the right slot, treating null as a real value', () async {
-      await repo.upsertGoal(
-        ReadingGoal(
-          id: 'y',
-          type: ReadingGoalType.booksPerYear,
-          target: 24,
-          year: 2026,
-        ),
-      );
-      await repo.upsertGoal(
-        ReadingGoal(
-          id: 'm',
-          type: ReadingGoalType.booksPerMonth,
-          target: 4,
-          year: 2026,
-          month: 10,
-        ),
-      );
+    test(
+      'goalForType finds the right slot, treating null as a real value',
+      () async {
+        await repo.upsertGoal(
+          ReadingGoal(
+            id: 'y',
+            type: ReadingGoalType.booksPerYear,
+            target: 24,
+            year: 2026,
+          ),
+        );
+        await repo.upsertGoal(
+          ReadingGoal(
+            id: 'm',
+            type: ReadingGoalType.booksPerMonth,
+            target: 4,
+            year: 2026,
+            month: 10,
+          ),
+        );
 
-      expect(
-        (await repo.goalForType(ReadingGoalType.booksPerYear, year: 2026))!.id,
-        'y',
-      );
-      expect(
-        (await repo.goalForType(
-          ReadingGoalType.booksPerMonth,
-          year: 2026,
-          month: 10,
-        ))!
-            .id,
-        'm',
-      );
-      expect(
-        await repo.goalForType(ReadingGoalType.booksPerMonth, year: 2026),
-        isNull,
-        reason: 'a monthly goal must not match a null month',
-      );
-    });
+        expect(
+          (await repo.goalForType(
+            ReadingGoalType.booksPerYear,
+            year: 2026,
+          ))!.id,
+          'y',
+        );
+        expect(
+          (await repo.goalForType(
+            ReadingGoalType.booksPerMonth,
+            year: 2026,
+            month: 10,
+          ))!.id,
+          'm',
+        );
+        expect(
+          await repo.goalForType(ReadingGoalType.booksPerMonth, year: 2026),
+          isNull,
+          reason: 'a monthly goal must not match a null month',
+        );
+      },
+    );
 
     test('goals are returned newest period first', () async {
       for (final goal in [

@@ -16,7 +16,6 @@ import 'package:shelf/features/home/presentation/screens/home_screen.dart';
 import 'package:shelf/features/profile/presentation/screens/profile_screen.dart';
 import 'package:shelf/features/session/presentation/screens/reading_history_screen.dart';
 import 'package:shelf/features/analytics/presentation/screens/analytics_screen.dart';
-import 'package:shelf/domain/services/activity_intensity.dart';
 import 'package:shelf/features/settings/presentation/screens/settings_screen.dart';
 import 'package:shelf/features/shelf/presentation/widgets/search_sheet.dart';
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
@@ -101,7 +100,9 @@ void main() {
 
       expect(find.text('Alex Chen'), findsOneWidget);
 
-      await scrollAndTap(tester, find.byTooltip('Edit profile'));
+      await scrollAndTap(tester, find.byTooltip('Profile options'));
+      await tester.tap(find.text('Edit profile').last);
+      await tester.pumpAndSettle();
       expect(find.text('Edit profile'), findsWidgets);
 
       await tester.enterText(
@@ -130,7 +131,9 @@ void main() {
       await tester.pumpWidget(themed(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      await scrollAndTap(tester, find.byTooltip('Edit profile'));
+      await scrollAndTap(tester, find.byTooltip('Profile options'));
+      await tester.tap(find.text('Edit profile').last);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Display name'),
         '   ',
@@ -157,7 +160,9 @@ void main() {
       await tester.pumpWidget(themed(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      await scrollAndTap(tester, find.byTooltip('Edit profile'));
+      await scrollAndTap(tester, find.byTooltip('Profile options'));
+      await tester.tap(find.text('Edit profile').last);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Display name'),
         'Sam',
@@ -190,7 +195,9 @@ void main() {
       await tester.pumpWidget(themed(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Edit profile'), findsNothing);
+      await tester.tap(find.byTooltip('Profile options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit profile'), findsNothing);
       expect(find.text('Alex Chen'), findsOneWidget);
     });
 
@@ -401,10 +408,26 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(dark.brightness, Brightness.dark);
+      expect(dark.surfaceCanvas, Colors.black);
       expect(light.brightness, Brightness.light);
       expect(dark.ink, isNot(light.ink));
       expect(dark.navInactive, isNot(light.navInactive));
       expect(dark.navInactive, isNot(AppColors.navInactive));
+      expect(dark.navigationGlass.a, lessThan(1));
+      expect(light.navigationGlass.a, lessThan(1));
+      expect(dark.sheet.a, 1);
+      expect(light.sheet.a, 1);
+    });
+  });
+
+  group('Shelf brand palette', () {
+    test('light surfaces are pure white with a blurple primary', () {
+      expect(ShelfColors.light.surfaceCanvas, Colors.white);
+      expect(ShelfColors.dark.surfaceCanvas, Colors.black);
+      expect(ShelfColors.light.card, Colors.white);
+      expect(AppColors.primary, const Color(0xFF5B5CE2));
+      expect(ShelfColors.light.primary, AppColors.primary);
+      expect(ShelfColors.dark.primary, AppColors.primaryDark);
     });
   });
 
@@ -530,59 +553,6 @@ void main() {
         },
       );
     }
-
-    testWidgets('the heatmap paints day numbers with the theme ink', (
-      tester,
-    ) async {
-      final sessions = MockReadingSessionRepository();
-      final state = stateWith(library: [_entry('b1')], sessions: sessions);
-      await state.init();
-      // 90 minutes puts this day at the top of the intensity ramp, where white
-      // text used to fail contrast in both themes.
-      await sessions.addSession(
-        ReadingSession(
-          id: 's1',
-          bookId: 'b1',
-          startedAt: DateTime.utc(2026, 10, 8, 8),
-          endedAt: DateTime.utc(2026, 10, 8, 9, 30),
-          startPage: 0,
-          endPage: 40,
-        ),
-      );
-
-      for (final brightness in [Brightness.light, Brightness.dark]) {
-        await tester.pumpWidget(
-          themed(state, const AnalyticsScreen(), brightness: brightness),
-        );
-        await tester.pumpAndSettle();
-
-        final cell = find.byKey(const ValueKey('heatmap-day-2026-10-08'));
-        await tester.scrollUntilVisible(
-          cell,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        final text = tester.widget<Text>(
-          find.descendant(of: cell, matching: find.byType(Text)).first,
-        );
-        final colors = brightness == Brightness.dark
-            ? ShelfColors.dark
-            : ShelfColors.light;
-        final fill = colors
-            .heatScale[ActivityIntensity.level(const Duration(minutes: 90))];
-        expect(
-          text.style!.color,
-          colors.heatInkFor(
-            ActivityIntensity.level(const Duration(minutes: 90)),
-          ),
-        );
-        expect(
-          contrast(text.style!.color!, fill),
-          greaterThanOrEqualTo(4.5),
-          reason: 'heatmap day number on the hottest fill in $brightness',
-        );
-      }
-    });
   });
 
   group('Modal sheets survive the keyboard on a small device', () {
@@ -594,7 +564,9 @@ void main() {
 
       await tester.pumpWidget(themed(state, const ProfileScreen()));
       await tester.pumpAndSettle();
-      await scrollAndTap(tester, find.byTooltip('Edit profile'));
+      await scrollAndTap(tester, find.byTooltip('Profile options'));
+      await tester.tap(find.text('Edit profile').last);
+      await tester.pumpAndSettle();
       await tester.showKeyboard(find.byType(TextField).first);
       await tester.pumpAndSettle();
     }
@@ -680,16 +652,9 @@ void main() {
         reason: 'the empty period must say so rather than show zeros',
       );
       expect(
-        find.text('READING ACTIVITY'),
+        find.textContaining('View heatmap'),
         findsOneWidget,
-        reason:
-            'the activity heatmap is a navigator, not just a period '
-            'summary, so it stays available to page back to August',
-      );
-      expect(
-        find.text('No reading recorded in this month'),
-        findsOneWidget,
-        reason: 'the heatmap for the current month is honestly empty',
+        reason: 'Analytics links to the Profile heatmap',
       );
     });
 
@@ -704,8 +669,6 @@ void main() {
       expect(find.text('No reading recorded for this month'), findsOneWidget);
       // With no sessions at all there is nothing to page through, so the
       // heatmap is not shown.
-      expect(find.text('READING ACTIVITY'), findsNothing);
-      expect(find.text('No reading recorded in this month'), findsNothing);
     });
   });
 

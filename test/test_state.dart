@@ -1,4 +1,6 @@
 import 'package:shelf/app/state/shelf_state.dart';
+import 'package:shelf/domain/repositories/book_repository.dart';
+
 import 'helpers/mock/mock_book_repository.dart';
 import 'helpers/mock/mock_library_repositories.dart';
 import 'helpers/mock/mock_profile_repository.dart';
@@ -19,9 +21,11 @@ ShelfState testMocks({
   MockReadingSessionRepository? sessions,
   MockShelfRepository? shelf,
   MockProfileRepository? profileRepository,
+  MockBookQuoteRepository? quoteRepository,
+  BookRepository? bookRepository,
 }) => ShelfState(
   shelfRepository: shelf ?? MockShelfRepository(),
-  bookRepository: MockBookRepository(),
+  bookRepository: bookRepository ?? MockBookRepository(),
   profile: MockProfileRepository.profile,
   readingGoal: readingGoal,
   profileRepository: profileRepository,
@@ -29,6 +33,6 @@ ShelfState testMocks({
   goalRepository: MockReadingGoalRepository(),
   noteRepository: MockBookNoteRepository(),
   bookmarkRepository: MockBookmarkRepository(),
-  quoteRepository: MockBookQuoteRepository(),
+  quoteRepository: quoteRepository ?? MockBookQuoteRepository(),
   reviewRepository: MockBookReviewRepository(),
 );

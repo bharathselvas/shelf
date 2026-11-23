@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/reading_status_label.dart';
@@ -12,15 +17,15 @@ import '../../../../domain/models/book_extras.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../../../../domain/models/reading_status.dart';
 import '../../../../domain/models/shelf_book.dart';
-import '../../../home/presentation/widgets/page_stepper_widget.dart';
 import '../../../session/presentation/session_display.dart';
-import '../../../session/presentation/widgets/reading_session_panel.dart';
+import '../../../session/presentation/screens/reading_session_screen.dart';
 import '../../../session/presentation/widgets/session_editor_form.dart';
 import '../../../session/presentation/widgets/session_history_list.dart';
 import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/book_content_editor.dart';
 import '../widgets/book_content_sections.dart';
+import '../widgets/book_acquisition_section.dart';
 import '../widgets/book_cover_widget.dart';
 
 /// The main workspace for a single book.
@@ -44,6 +49,7 @@ class BookDetailScreen extends StatefulWidget {
 
 class _BookDetailScreenState extends State<BookDetailScreen> {
   bool _isExpanded = false;
+  final TextEditingController _pageCountController = TextEditingController();
 
   late Future<_BookDetailData> _data;
 
@@ -51,6 +57,9 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   void initState() {
     super.initState();
     _data = _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_resolveMissingPageCount());
+    });
   }
 
   Future<_BookDetailData> _load() async {
@@ -76,6 +85,105 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   });
 
   @override
+  void dispose() {
+    _pageCountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _resolveMissingPageCount() async {
+    final shelf = ShelfScope.read(context);
+    final entry = shelf.bookById(widget.book.id);
+    if (entry == null || (entry.totalPages != null && entry.totalPages! > 0)) {
+      return;
+    }
+
+    final count = await shelf.refreshPageCount(widget.book.id);
+    if (count != null || !mounted) return;
+
+    await _editTotalPages(widget.book);
+  }
+
+  Future<void> _editTotalPages(ShelfBook book) async {
+    final oldTotal = book.totalPages;
+    final hasTotal = oldTotal != null && oldTotal > 0;
+    _pageCountController.text = hasTotal ? '$oldTotal' : '';
+    final entered = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        String? error;
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: Text(hasTotal ? 'Edit total pages' : 'How many pages?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasTotal
+                      ? 'Update the page count used to measure your progress.'
+                      : 'A page count was not available. Add it once to track your progress.',
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _pageCountController,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    labelText: 'Total pages',
+                    errorText: error,
+                  ),
+                  onSubmitted: (value) {
+                    final pages = int.tryParse(value);
+                    if (pages == null || pages < 1) {
+                      setDialogState(() => error = 'Enter a positive number.');
+                    } else {
+                      Navigator.pop(dialogContext, pages);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(hasTotal ? 'Cancel' : 'Not now'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final pages = int.tryParse(_pageCountController.text);
+                  if (pages == null || pages < 1) {
+                    setDialogState(() => error = 'Enter a positive number.');
+                  } else {
+                    Navigator.pop(dialogContext, pages);
+                  }
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (entered == null || !mounted) return;
+    final shelf = ShelfScope.read(context);
+    final saved = await shelf.updateTotalPages(book.id, entered);
+    if (!saved && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_reason(shelf))));
+    }
+  }
+
+  Future<void> _showFinishedMoment() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => const _FinishedMomentDialog(),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.c;
     final shelf = ShelfScope.of(context);
@@ -90,11 +198,15 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     }
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: c.bookDetailCanvas,
       body: SafeArea(
         child: Column(
           children: [
-            _DetailHeader(book: book, onShelf: onShelf != null),
+            _DetailHeader(
+              book: book,
+              onShelf: onShelf != null,
+              onFinished: _showFinishedMoment,
+            ),
             Expanded(
               child: FutureBuilder<_BookDetailData>(
                 key: ValueKey(_reloadKey),
@@ -115,270 +227,213 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   return SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.screenPadding,
-                    ),
-                    child: ShelfContentFrame(
-                      maxWidth: 720,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 16),
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 200),
-                              child: BookCoverWidget(
-                                book: book.book,
-                                borderRadius: AppRadii.md,
-                              ),
-                            ),
+                    child: Column(
+                      children: [
+                        _BookDetailHero(book: book),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.screenPadding,
                           ),
-                          const SizedBox(height: AppSpacing.xl),
-                          Text(
-                            book.title,
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.headlineLarge.copyWith(
-                              fontSize: 22,
-                              color: c.ink,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Center(
-                            child: Text(
-                              book.author,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: c.inkSecondary,
-                              ),
-                            ),
-                          ),
-                          if (book.genres.isNotEmpty) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Center(
-                              child: Text(
-                                book.genres.join(' · '),
-                                style: AppTextStyles.bodySmall.copyWith(
-                                  color: c.inkTertiary,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.lg),
-
-                          _StatusRow(book: book),
-                          const SizedBox(height: AppSpacing.lg),
-
-                          if (!book.isWantToRead) ...[
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(
-                                AppRadii.pill,
-                              ),
-                              child: LinearProgressIndicator(
-                                value: book.totalPages == null
-                                    ? null
-                                    : book.progressPercent,
-                                minHeight: 3,
-                                backgroundColor: c.track,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  book.isFinished ? c.success : c.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
-                          ],
-
-                          _PrimaryAction(book: book, onShelf: onShelf != null),
-                          const SizedBox(height: AppSpacing.xl),
-
-                          if (onShelf != null) ...[
-                            ReadingSessionPanel(bookId: book.id),
-                            const SizedBox(height: AppSpacing.md),
-
-                            // Manual entry: reading the reader did but has not
-                            // logged, which is the main gap a session log has.
-                            if (shelf.sessionsSupported)
-                              OutlinedButton.icon(
-                                onPressed: _openAddSession,
-                                icon: Icon(
-                                  Icons.history_toggle_off,
-                                  size: 18,
-                                  color: c.primary,
-                                ),
-                                label: const Text('Add a past session'),
-                              ),
-                            const SizedBox(height: AppSpacing.xl),
-
-                            if (book.isReading) ...[
-                              PageStepperWidget(
-                                label: 'Current page',
-                                currentPage: book.currentPage,
-                                onDecrement: () => shelf.updatePage(
-                                  book.id,
-                                  book.currentPage - 1,
-                                ),
-                                onIncrement: () => shelf.updatePage(
-                                  book.id,
-                                  book.currentPage + 1,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xl),
-                            ],
-
-                            if (data != null) ...[
-                              _BookStats(history: data.history),
-                              _BookReadingHistory(
-                                history: data.history,
-                                onEdit: _openEditSession,
-                                onDelete: _deleteSession,
-                                canEdit: shelf.sessionsSupported,
-                              ),
-
-                              Divider(
-                                height: AppSpacing.xxxl,
-                                color: c.divider,
-                              ),
-
-                              BookNotesSection(
-                                bookId: book.id,
-                                currentPage: book.currentPage,
-                                totalPages: book.totalPages,
-                                enabled: contentEnabled,
-                                notes: data.content.notes,
-                                onAdd: (bookId, text, page) async {
-                                  final ok = await ShelfScope.read(context)
-                                      .addNote(
-                                        bookId: bookId,
-                                        text: text,
-                                        page: page,
-                                      );
-                                  _reportContent(ok, 'Note saved');
-                                },
-                                onEdit: (id, text, page) async {
-                                  final ok = await ShelfScope.read(
-                                    context,
-                                  ).updateNote(id: id, text: text, page: page);
-                                  _reportContent(ok, 'Note updated');
-                                },
-                                onDelete: (id) => _confirmDeleteContent(
-                                  kind: 'note',
-                                  delete: () =>
-                                      ShelfScope.read(context).deleteNote(id),
-                                ),
-                              ),
-                              BookBookmarksSection(
-                                bookId: book.id,
-                                currentPage: book.currentPage,
-                                totalPages: book.totalPages,
-                                enabled: contentEnabled,
-                                bookmarks: data.content.bookmarks,
-                                onAdd: (bookId, page, label) async {
-                                  final ok = await ShelfScope.read(context)
-                                      .addBookmark(
-                                        bookId: bookId,
-                                        page: page,
-                                        label: label,
-                                      );
-                                  _reportContent(ok, 'Bookmark saved');
-                                },
-                                onDelete: (id) => _confirmDeleteContent(
-                                  kind: 'bookmark',
-                                  delete: () =>
-                                      ShelfScope.read(context)
-                                          .deleteBookmark(id),
-                                ),
-                              ),
-                              BookQuotesSection(
-                                bookId: book.id,
-                                currentPage: book.currentPage,
-                                totalPages: book.totalPages,
-                                enabled: contentEnabled,
-                                quotes: data.content.quotes,
-                                onAdd: (bookId, text, page) async {
-                                  final ok = await ShelfScope.read(context)
-                                      .addQuote(
-                                        bookId: bookId,
-                                        text: text,
-                                        page: page,
-                                      );
-                                  _reportContent(ok, 'Quote saved');
-                                },
-                                onEdit: (id, text, page) async {
-                                  final ok = await ShelfScope.read(
-                                    context,
-                                  ).updateQuote(id: id, text: text, page: page);
-                                  _reportContent(ok, 'Quote updated');
-                                },
-                                onDelete: (id) => _confirmDeleteContent(
-                                  kind: 'quote',
-                                  delete: () =>
-                                      ShelfScope.read(context).deleteQuote(id),
-                                ),
-                              ),
-                              _ReviewSection(
-                                review: data.content.review,
-                                onEdit: _openReviewEditor,
-                                onRemove: _removeReview,
-                              ),
-                            ],
-                          ],
-
-                          Divider(height: AppSpacing.xxxl, color: c.divider),
-                          const SizedBox(height: AppSpacing.xl),
-
-                          Text(
-                            'Synopsis',
-                            style: AppTextStyles.headlineSmall.copyWith(
-                              color: c.ink,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          _Synopsis(
-                            synopsis: book.synopsis,
-                            expanded: _isExpanded,
-                            onToggle: () =>
-                                setState(() => _isExpanded = !_isExpanded),
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-
-                          _BookInfoRows(book: book.book),
-
-                          if (book.book.previewLink != null ||
-                              book.book.infoLink != null) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            Wrap(
-                              spacing: AppSpacing.lg,
+                          child: ShelfContentFrame(
+                            maxWidth: 720,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (book.book.previewLink != null)
-                                  _ExternalLink(
-                                    label: 'Preview',
-                                    url: book.book.previewLink!,
+                                const SizedBox(height: AppSpacing.lg),
+                                Center(child: _StatusRow(book: book)),
+                                const SizedBox(height: AppSpacing.md),
+                                _PrimaryAction(
+                                  book: book,
+                                  onShelf: onShelf != null,
+                                ),
+                                if (onShelf != null) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  BookAcquisitionSection(
+                                    book: book.book,
+                                    customSources: shelf.allBooks
+                                        .map((entry) => entry.book.source)
+                                        .where(
+                                          (source) =>
+                                              source != 'Bought' &&
+                                              source != 'Gift' &&
+                                              source != 'Library' &&
+                                              source != 'Borrowed' &&
+                                              source != 'Free',
+                                        )
+                                        .toSet()
+                                        .toList(),
+                                    onSave: (details) async {
+                                      final saved = await shelf
+                                          .updateBookAcquisition(
+                                            bookId: book.id,
+                                            source: details.source,
+                                            price: details.price,
+                                            currency: details.currency,
+                                            acquiredDate: details.acquiredDate,
+                                          );
+                                      if (mounted) {
+                                        _reportContent(
+                                          saved,
+                                          'Acquisition details saved',
+                                        );
+                                      }
+                                    },
                                   ),
-                                if (book.book.infoLink != null)
-                                  _ExternalLink(
-                                    label: 'More info',
-                                    url: book.book.infoLink!,
+                                ],
+                                if (onShelf != null && !book.isWantToRead) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  _ReadingProgressCard(
+                                    book: book,
+                                    onEditTotalPages: () =>
+                                        _editTotalPages(book),
                                   ),
+                                ],
+                                if (onShelf != null &&
+                                    shelf.sessionsSupported) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  OutlinedButton.icon(
+                                    onPressed: _openAddSession,
+                                    icon: Icon(
+                                      Icons.history_toggle_off,
+                                      size: 18,
+                                      color: c.primary,
+                                    ),
+                                    label: const Text('Add a past session'),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.xl),
+
+                                if (onShelf != null && data != null) ...[
+                                  _BookStats(history: data.history),
+                                  _BookReadingHistory(
+                                    history: data.history,
+                                    onEdit: _openEditSession,
+                                    onDelete: _deleteSession,
+                                    canEdit: shelf.sessionsSupported,
+                                  ),
+                                  Divider(
+                                    height: AppSpacing.xxxl,
+                                    color: c.divider,
+                                  ),
+                                  BookBookmarksSection(
+                                    bookId: book.id,
+                                    currentPage: book.currentPage,
+                                    totalPages: book.totalPages,
+                                    enabled: contentEnabled,
+                                    bookmarks: data.content.bookmarks,
+                                    onAdd: (bookId, page, label) async {
+                                      final ok = await ShelfScope.read(context)
+                                          .addBookmark(
+                                            bookId: bookId,
+                                            page: page,
+                                            label: label,
+                                          );
+                                      _reportContent(ok, 'Bookmark saved');
+                                    },
+                                    onDelete: (id) => _confirmDeleteContent(
+                                      kind: 'bookmark',
+                                      delete: () =>
+                                          ShelfScope.read(context)
+                                              .deleteBookmark(id),
+                                    ),
+                                  ),
+                                  BookQuotesSection(
+                                    bookId: book.id,
+                                    currentPage: book.currentPage,
+                                    totalPages: book.totalPages,
+                                    enabled: contentEnabled,
+                                    quotes: data.content.quotes,
+                                    onAdd: (bookId, text, page) async {
+                                      final ok = await ShelfScope.read(context)
+                                          .addQuote(
+                                            bookId: bookId,
+                                            text: text,
+                                            page: page,
+                                          );
+                                      _reportContent(ok, 'Quote saved');
+                                    },
+                                    onEdit: (id, text, page) async {
+                                      final ok = await ShelfScope.read(context)
+                                          .updateQuote(
+                                            id: id,
+                                            text: text,
+                                            page: page,
+                                          );
+                                      _reportContent(ok, 'Quote updated');
+                                    },
+                                    onDelete: (id) => _confirmDeleteContent(
+                                      kind: 'quote',
+                                      delete: () =>
+                                          ShelfScope.read(context)
+                                              .deleteQuote(id),
+                                    ),
+                                  ),
+                                  _ReviewSection(
+                                    review: data.content.review,
+                                    onEdit: _openReviewEditor,
+                                    onRemove: _removeReview,
+                                  ),
+                                ],
+
+                                Divider(
+                                  height: AppSpacing.xxxl,
+                                  color: c.divider,
+                                ),
+                                Text(
+                                  'Synopsis',
+                                  style: AppTextStyles.headlineSmall.copyWith(
+                                    color: c.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                _Synopsis(
+                                  synopsis: book.synopsis,
+                                  expanded: _isExpanded,
+                                  onToggle: () => setState(
+                                    () => _isExpanded = !_isExpanded,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.lg),
+                                _BookInfoRows(book: book.book),
+                                if (book.book.previewLink != null ||
+                                    book.book.infoLink != null) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  Wrap(
+                                    spacing: AppSpacing.lg,
+                                    children: [
+                                      if (book.book.previewLink != null)
+                                        _ExternalLink(
+                                          label: 'Preview',
+                                          url: book.book.previewLink!,
+                                        ),
+                                      if (book.book.infoLink != null)
+                                        _ExternalLink(
+                                          label: 'More info',
+                                          url: book.book.infoLink!,
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                                if (_saleInfo(book.book) != null) ...[
+                                  const SizedBox(height: AppSpacing.lg),
+                                  Text(
+                                    _saleInfo(book.book)!,
+                                    style: AppTextStyles.bodySmall.copyWith(
+                                      color: c.inkSecondary,
+                                    ),
+                                  ),
+                                  if (book.book.buyLink != null)
+                                    _ExternalLink(
+                                      label: 'Buy',
+                                      url: book.book.buyLink!,
+                                    ),
+                                ],
+                                const SizedBox(height: AppSpacing.xxxl),
                               ],
                             ),
-                          ],
-
-                          if (_saleInfo(book.book) != null) ...[
-                            const SizedBox(height: AppSpacing.lg),
-                            Text(
-                              _saleInfo(book.book)!,
-                              style: AppTextStyles.bodySmall.copyWith(
-                                color: c.inkSecondary,
-                              ),
-                            ),
-                            if (book.book.buyLink != null)
-                              _ExternalLink(
-                                label: 'Buy',
-                                url: book.book.buyLink!,
-                              ),
-                          ],
-
-                          const SizedBox(height: 40),
-                        ],
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -638,11 +693,285 @@ class _BookDetailData {
   const _BookDetailData({required this.history, required this.content});
 }
 
+class _BookDetailHero extends StatefulWidget {
+  final ShelfBook book;
+
+  const _BookDetailHero({required this.book});
+
+  @override
+  State<_BookDetailHero> createState() => _BookDetailHeroState();
+}
+
+class _BookDetailHeroState extends State<_BookDetailHero> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  Color? _sampledColor;
+
+  Color get _fallbackColor {
+    var hash = 0;
+    for (final unit in widget.book.id.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return context.c.coverPalette[hash % context.c.coverPalette.length].first;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listenForCover();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BookDetailHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.book.coverUrl != widget.book.coverUrl) {
+      _removeListener();
+      _sampledColor = null;
+      _listenForCover();
+    }
+  }
+
+  @override
+  void dispose() {
+    _removeListener();
+    super.dispose();
+  }
+
+  void _listenForCover() {
+    _removeListener();
+    if (widget.book.coverUrl.isEmpty) return;
+    final provider = NetworkImage(widget.book.coverUrl);
+    _stream = provider.resolve(createLocalImageConfiguration(context));
+    _listener = ImageStreamListener((info, _) async {
+      final color = await _sampleCover(info.image);
+      if (mounted && color != null) setState(() => _sampledColor = color);
+    }, onError: (_, _) {});
+    _stream!.addListener(_listener!);
+  }
+
+  void _removeListener() {
+    if (_stream != null && _listener != null) {
+      _stream!.removeListener(_listener!);
+    }
+    _stream = null;
+    _listener = null;
+  }
+
+  Future<Color?> _sampleCover(ui.Image image) async {
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (data == null) return null;
+    final pixels = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    final stride =
+        (image.width > image.height ? image.width : image.height) ~/ 64;
+    final step = stride < 1 ? 1 : stride;
+    final bins = <int, int>{};
+    for (var y = 0; y < image.height; y += step) {
+      for (var x = 0; x < image.width; x += step) {
+        final offset = (y * image.width + x) * 4;
+        if (offset + 3 >= pixels.length || pixels[offset + 3] < 128) continue;
+        final key =
+            ((pixels[offset] >> 3) << 10) |
+            ((pixels[offset + 1] >> 3) << 5) |
+            (pixels[offset + 2] >> 3);
+        bins.update(key, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    if (bins.isEmpty) return null;
+    final key = bins.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+    return Color.fromARGB(
+      255,
+      (((key >> 10) & 31) << 3) + 4,
+      (((key >> 5) & 31) << 3) + 4,
+      ((key & 31) << 3) + 4,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final tint = _sampledColor ?? _fallbackColor;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ClipRect(
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              child: ColorFiltered(
+                colorFilter: ColorFilter.mode(
+                  tint.withValues(alpha: 0.45),
+                  BlendMode.srcOver,
+                ),
+                child: Image.network(
+                  widget.book.coverUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  c.bookDetailCanvas.withValues(alpha: 0.16),
+                  c.bookDetailCanvas.withValues(alpha: 0.74),
+                  c.bookDetailCanvas,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.lg,
+          ),
+          child: Column(
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: BookCoverWidget(
+                    book: widget.book.book,
+                    borderRadius: AppRadii.md,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                widget.book.title,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.editorialTitle.copyWith(color: c.ink),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                widget.book.author,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+              ),
+              if (widget.book.genres.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  widget.book.genres.join(' · '),
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodySmall.copyWith(color: c.inkTertiary),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReadingProgressCard extends StatelessWidget {
+  final ShelfBook book;
+  final VoidCallback onEditTotalPages;
+
+  const _ReadingProgressCard({
+    required this.book,
+    required this.onEditTotalPages,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final total = book.totalPages ?? 0;
+    final knownTotal = total > 0;
+    final progress = knownTotal
+        ? (book.currentPage / total).clamp(0.0, 1.0)
+        : 0.0;
+    return Card(
+      color: c.bookDetailSurface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: c.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.cardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'YOUR PROGRESS',
+              style: AppTextStyles.labelMedium.copyWith(
+                color: c.inkTertiary,
+                letterSpacing: 0.7,
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(
+                knownTotal
+                    ? 'Page ${book.currentPage} of $total'
+                    : 'Page ${book.currentPage} · total pages unavailable',
+                style: AppTextStyles.titleMedium.copyWith(
+                  color: c.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Semantics(
+              label: 'Reading progress',
+              value: knownTotal ? '${book.progressPercentInt} percent' : null,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 8,
+                  backgroundColor: c.track,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    book.isFinished ? c.success : c.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: onEditTotalPages,
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(
+                  knownTotal ? 'Edit total pages' : 'Set total pages',
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DetailHeader extends StatelessWidget {
   final ShelfBook book;
   final bool onShelf;
+  final Future<void> Function() onFinished;
 
-  const _DetailHeader({required this.book, required this.onShelf});
+  const _DetailHeader({
+    required this.book,
+    required this.onShelf,
+    required this.onFinished,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -669,6 +998,14 @@ class _DetailHeader extends StatelessWidget {
               tooltip: 'More actions for ${book.title}',
               onSelected: (value) => _onMenu(context, shelf, value),
               itemBuilder: (_) => [
+                if (book.isReading &&
+                    book.totalPages != null &&
+                    book.totalPages! > 0 &&
+                    book.currentPage / book.totalPages! > 0.9)
+                  const PopupMenuItem(
+                    value: 'finish',
+                    child: Text('Mark as Finished'),
+                  ),
                 if (!book.isWantToRead)
                   const PopupMenuItem(
                     value: 'wantToRead',
@@ -704,6 +1041,15 @@ class _DetailHeader extends StatelessWidget {
             ),
           ),
         );
+        break;
+      case 'finish':
+        final ok = await shelf.finish(book.id);
+        if (ok) {
+          await onFinished();
+        } else {
+          messenger.showSnackBar(SnackBar(content: Text(_reason(shelf))));
+        }
+        break;
       case 'remove':
         final removed = await shelf.removeBook(book.id);
         if (removed) {
@@ -713,8 +1059,135 @@ class _DetailHeader extends StatelessWidget {
           // so navigating away would show a detail page for nothing.
           messenger.showSnackBar(SnackBar(content: Text(_reason(shelf))));
         }
+        break;
     }
   }
+}
+
+class _FinishedMomentDialog extends StatefulWidget {
+  const _FinishedMomentDialog();
+
+  @override
+  State<_FinishedMomentDialog> createState() => _FinishedMomentDialogState();
+}
+
+class _FinishedMomentDialogState extends State<_FinishedMomentDialog>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _animation.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        Navigator.of(context).pop();
+      }
+    });
+    unawaited(HapticFeedback.mediumImpact());
+    _animation.forward();
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Dialog(
+      backgroundColor: c.bookDetailSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: SizedBox(
+        height: 190,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _animation,
+                  builder: (context, _) => CustomPaint(
+                    painter: _ConfettiPainter(
+                      progress: _animation.value,
+                      colors: [
+                        c.primary,
+                        c.success,
+                        c.wantTag,
+                        c.chartSecondary,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome, color: c.primary, size: 32),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'A chapter finished.',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.headlineMedium.copyWith(
+                        color: c.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfettiPainter extends CustomPainter {
+  final double progress;
+  final List<Color> colors;
+
+  const _ConfettiPainter({required this.progress, required this.colors});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    for (var index = 0; index < 32; index++) {
+      final seed = index * 37.0;
+      final startX = (seed * 19) % size.width;
+      final y = (seed + progress * size.height * 1.8) % size.height;
+      final drift = math.sin(progress * 6 + seed) * 12;
+      final rect = Rect.fromCenter(
+        center: Offset(startX + drift, y),
+        width: 5,
+        height: 9,
+      );
+      paint.color = colors[index % colors.length].withValues(
+        alpha: (1 - progress * 0.6).clamp(0, 1),
+      );
+      canvas.save();
+      canvas.translate(rect.center.dx, rect.center.dy);
+      canvas.rotate(progress * 5 + seed);
+      canvas.drawRect(
+        rect.shift(Offset(-rect.center.dx, -rect.center.dy)),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.colors != colors;
 }
 
 /// Why the last shelf mutation was refused, as something worth reading.
@@ -734,6 +1207,15 @@ class _BookStats extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    if (history.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+        child: Text(
+          'No reading stats yet.',
+          style: AppTextStyles.bodySmall.copyWith(color: c.inkTertiary),
+        ),
+      );
+    }
     final items = <(String, String)>[
       ('PAGES READ', '${history.pagesRead}'),
       ('READING TIME', _minutes(history.totalTime.inMinutes)),
@@ -796,18 +1278,11 @@ class _BookStats extends StatelessWidget {
               );
             },
           ),
-          if (!history.isEmpty && history.lastReadAt != null) ...[
+          if (history.lastReadAt != null) ...[
             const SizedBox(height: AppSpacing.md),
             Text(
               'Last read ${formatSessionDay(history.lastReadAt!.toLocal())}',
               style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-            ),
-          ],
-          if (history.isEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'No sessions recorded for this book yet.',
-              style: AppTextStyles.bodySmall.copyWith(color: c.inkTertiary),
             ),
           ],
         ],
@@ -1167,7 +1642,8 @@ String? _saleInfo(Book book) {
   return parts.join(' · ');
 }
 
-/// The single next step available for a book in its current state.
+/// The session-first action. Finishing is deliberately kept in the overflow
+/// menu so the primary action never competes with the reading workflow.
 class _PrimaryAction extends StatelessWidget {
   final ShelfBook book;
   final bool onShelf;
@@ -1181,7 +1657,7 @@ class _PrimaryAction extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
 
     final String label;
-    final VoidCallback onPressed;
+    final VoidCallback? onPressed;
     final IconData icon;
 
     if (!onShelf) {
@@ -1198,33 +1674,42 @@ class _PrimaryAction extends StatelessWidget {
           ),
         );
       };
-    } else if (book.isWantToRead) {
-      label = 'Start Reading';
-      icon = Icons.menu_book_outlined;
-      onPressed = () async {
-        final ok = await shelf.startReading(book.id);
-        if (ok) return;
-        messenger.showSnackBar(SnackBar(content: Text(_reason(shelf))));
-      };
-    } else if (book.isReading) {
-      label = 'Mark as Finished';
-      icon = Icons.check;
-      onPressed = () async {
-        final ok = await shelf.finish(book.id);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(ok ? 'Finished ${book.title}' : _reason(shelf)),
-          ),
-        );
-      };
-    } else {
+    } else if (book.isFinished) {
       label = 'Read Again';
-      icon = Icons.replay;
+      icon = Icons.menu_book_outlined;
       onPressed = () async {
         final ok = await shelf.moveToWantToRead(book.id);
         if (ok) return;
         messenger.showSnackBar(SnackBar(content: Text(_reason(shelf))));
       };
+    } else {
+      final active = shelf.activeSession;
+      final isActiveHere = active?.bookId == book.id;
+      label = isActiveHere
+          ? 'Continue Reading Session'
+          : active == null
+          ? 'Start Reading Session'
+          : 'End the active session first';
+      icon = Icons.menu_book_outlined;
+      onPressed = active != null && !isActiveHere
+          ? null
+          : () async {
+              if (!isActiveHere) {
+                final started = await shelf.startReadingSession(book.id);
+                if (!started) {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(_reason(shelf))),
+                  );
+                  return;
+                }
+              }
+              if (!context.mounted) return;
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ReadingSessionScreen(bookId: book.id),
+                ),
+              );
+            };
     }
 
     return SizedBox(
@@ -1293,7 +1778,7 @@ class _StatusRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.md),
         Flexible(
           child: Text(
-            book.totalPages == null
+            book.totalPages == null || book.totalPages! < 1
                 ? 'Page ${book.currentPage}'
                 : '${book.currentPage} of ${book.totalPages} pages',
             style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),

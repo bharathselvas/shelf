@@ -25,6 +25,7 @@ class ShelfImportData {
     this.notes = const [],
     this.bookmarks = const [],
     this.quotes = const [],
+    this.personalQuotes = const [],
     this.reviews = const [],
   });
 
@@ -51,6 +52,7 @@ class ShelfImportData {
   final List<Note> notes;
   final List<Bookmark> bookmarks;
   final List<Quote> quotes;
+  final List<PersonalQuote> personalQuotes;
   final List<Review> reviews;
 
   int get bookCount => books.length;
@@ -59,7 +61,7 @@ class ShelfImportData {
   int get goalCount => goals.length;
   int get noteCount => notes.length;
   int get bookmarkCount => bookmarks.length;
-  int get quoteCount => quotes.length;
+  int get quoteCount => quotes.length + personalQuotes.length;
   int get reviewCount => reviews.length;
 
   /// A one-line summary for the confirmation dialog, naming exactly what the

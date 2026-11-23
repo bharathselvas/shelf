@@ -17,6 +17,26 @@ void main() {
       expect(formatSessionDuration(const Duration(seconds: 59)), '<1 min');
     });
 
+    group('formatSessionStopwatch', () {
+      test('shows minutes and seconds, then includes hours when needed', () {
+        expect(formatSessionStopwatch(Duration.zero), '00:00');
+        expect(
+          formatSessionStopwatch(const Duration(minutes: 4, seconds: 32)),
+          '04:32',
+        );
+        expect(
+          formatSessionStopwatch(
+            const Duration(hours: 1, minutes: 4, seconds: 2),
+          ),
+          '01:04:02',
+        );
+      });
+
+      test('clamps a negative duration to zero', () {
+        expect(formatSessionStopwatch(const Duration(seconds: -1)), '00:00');
+      });
+    });
+
     test('reports whole minutes', () {
       expect(formatSessionDuration(const Duration(minutes: 1)), '1 min');
       expect(formatSessionDuration(const Duration(minutes: 41)), '41 min');
@@ -91,8 +111,18 @@ void main() {
 
     test('covers every month name', () {
       const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
       ];
       for (var i = 0; i < months.length; i++) {
         expect(

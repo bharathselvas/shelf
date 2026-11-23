@@ -34,10 +34,12 @@ void _ensureSqlite() {
 /// * **v4** — `reading_goals`, `book_notes`, `bookmarks`, `book_quotes`,
 ///   `book_reviews`: the goals, and the per-book reader content (notes,
 ///   bookmarks, quotes, ratings).
+/// * **v5** — quote favorites and standalone personal quotes.
+/// * **v6** — book acquisition source, price, currency and date.
 ///
-/// Every step after v1 only *adds* tables and indexes. No table is dropped or
-/// rebuilt, so upgrading never resets user data.
-const int shelfSchemaVersion = 4;
+/// Every step after v1 only adds schema objects or columns. No table is
+/// dropped or rebuilt, so upgrading never resets user data.
+const int shelfSchemaVersion = 6;
 
 const _booksTableV2 = '''
   CREATE TABLE books (
@@ -84,6 +86,8 @@ void migrateShelfDatabase(Database db) {
   // created the current tables, in which case these are no-ops.
   if (_userVersion(db) < 3) _migrateV2ToV3(db);
   if (_userVersion(db) < 4) _migrateV3ToV4(db);
+  if (_userVersion(db) < 5) _migrateV4ToV5(db);
+  if (_userVersion(db) < 6) _migrateV5ToV6(db);
   db.execute('PRAGMA user_version = $shelfSchemaVersion');
 }
 
@@ -117,6 +121,15 @@ const _readingSessionsIndexes = [
   'CREATE INDEX IF NOT EXISTS idx_reading_sessions_book_id ON reading_sessions(book_id)',
   'CREATE INDEX IF NOT EXISTS idx_reading_sessions_started_at ON reading_sessions(started_at)',
 ];
+
+const _personalQuotesTable = '''
+  CREATE TABLE IF NOT EXISTS personal_quotes (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    is_favorite INTEGER NOT NULL DEFAULT 0 CHECK (is_favorite IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )''';
 
 /// Reading goals. One row per (type, period) — enforced by the unique index
 /// rather than by application code, so a duplicate can not be written even by
@@ -269,6 +282,27 @@ void _migrateV3ToV4(Database db) {
   for (final object in _v4Objects) {
     db.execute(object);
   }
+}
+
+/// V4 -> V5: add quote favorites and standalone personal quotes.
+void _migrateV4ToV5(Database db) {
+  db.execute(
+    'ALTER TABLE book_quotes ADD COLUMN is_favorite '
+    'INTEGER NOT NULL DEFAULT 0 CHECK (is_favorite IN (0, 1))',
+  );
+  db.execute(_personalQuotesTable);
+}
+
+/// V5 -> V6: persist where and when each book was acquired.
+void _migrateV5ToV6(Database db) {
+  db.execute(
+    "ALTER TABLE books ADD COLUMN source TEXT NOT NULL DEFAULT 'Bought'",
+  );
+  db.execute('ALTER TABLE books ADD COLUMN price REAL');
+  db.execute(
+    "ALTER TABLE books ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'",
+  );
+  db.execute('ALTER TABLE books ADD COLUMN acquired_date TEXT');
 }
 
 /// Rebuilds `books` with the V2 column set, preserving existing rows.

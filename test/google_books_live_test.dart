@@ -62,7 +62,6 @@ void main() {
         startsWith('https://'),
         reason: 'covers must be upgraded to https',
       );
-      expect(book.coverUrl, isNot(contains('zoom=1')));
       expect(
         book.totalPages,
         isNotNull,

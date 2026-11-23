@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 
 /// Progress bar with label — used on home screen.
-/// Matches Figma: thin line bar with purple fill, small text label below.
+/// Matches Figma: thin line bar with blue fill, small text label below.
 class ReadingProgressBar extends StatelessWidget {
   final double progress; // 0.0 to 1.0
   final String label;

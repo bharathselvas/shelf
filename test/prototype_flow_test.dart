@@ -15,6 +15,7 @@ import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/features/book/presentation/screens/book_detail_screen.dart';
+import 'package:shelf/features/session/presentation/screens/reading_session_screen.dart';
 import 'package:shelf/features/home/presentation/screens/home_screen.dart';
 import 'package:shelf/features/profile/presentation/screens/profile_screen.dart';
 import 'package:shelf/features/settings/presentation/screens/settings_screen.dart';
@@ -59,6 +60,18 @@ class _ApiKeyMissingBookRepository extends MockBookRepository {
       statusCode: 429,
     );
   }
+}
+
+class _PageCountBookRepository extends MockBookRepository {
+  @override
+  Future<Book?> getBook(String id) async => Book(
+    id: id,
+    title: 'Book $id',
+    author: 'Author $id',
+    coverUrl: '',
+    genres: const [],
+    totalPages: 240,
+  );
 }
 
 /// Pumps a single screen inside a fresh [ShelfState].
@@ -192,16 +205,98 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Add to Shelf'), findsOneWidget);
-      expect(find.text('Start Reading'), findsNothing);
+      expect(find.text('Start Reading Session'), findsNothing);
 
       await tester.tap(find.text('Add to Shelf'));
       await tester.pumpAndSettle();
 
       expect(state.bookCount, 1);
-      expect(find.text('Start Reading'), findsOneWidget);
+      expect(find.text('Start Reading Session'), findsOneWidget);
     });
 
-    testWidgets('Start Reading moves the book to READING', (tester) async {
+    group('BookDetailScreen page counts', () {
+      Book missingPageCountBook() => Book(
+        id: 'missing-pages',
+        title: 'Missing Pages',
+        author: 'Author',
+        coverUrl: '',
+        genres: const [],
+        totalPages: 0,
+      );
+
+      testWidgets('catalogue page count is fetched and persisted', (
+        tester,
+      ) async {
+        final state = freshState(bookRepository: _PageCountBookRepository());
+        await state.addBook(missingPageCountBook());
+
+        await tester.pumpWidget(
+          _wrap(
+            state,
+            BookDetailScreen(book: ShelfBook(book: missingPageCountBook())),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(state.bookById('missing-pages')!.totalPages, 240);
+        expect(find.text('How many pages?'), findsNothing);
+      });
+
+      testWidgets('manual page count is requested when catalogue has none', (
+        tester,
+      ) async {
+        final state = freshState();
+        await state.addBook(missingPageCountBook());
+
+        await tester.pumpWidget(
+          _wrap(
+            state,
+            BookDetailScreen(book: ShelfBook(book: missingPageCountBook())),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('How many pages?'), findsOneWidget);
+        expect(find.text('0 of 0 pages'), findsNothing);
+        expect(find.text('Page 0 of 0'), findsNothing);
+        await tester.enterText(find.byType(TextField).first, '275');
+        await tester.tap(find.text('Save').last);
+        await tester.pumpAndSettle();
+
+        expect(state.bookById('missing-pages')!.totalPages, 275);
+        expect(find.text('How many pages?'), findsNothing);
+      });
+
+      testWidgets('total pages can be edited without changing progress', (
+        tester,
+      ) async {
+        final state = await shelving([MockCatalogue.interiorArchitecture]);
+        await state.startReading('book-001');
+        await state.updatePage('book-001', 32);
+
+        await tester.pumpWidget(
+          _wrap(state, BookDetailScreen(book: detailEntry())),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Page 32 of 480'), findsOneWidget);
+        expect(find.byType(Slider), findsNothing);
+        expect(find.text('Update your page'), findsNothing);
+
+        await scrollAndTap(tester, find.text('Edit total pages'));
+        await tester.enterText(find.byType(TextField).last, '500');
+        await tester.tap(find.text('Save').last);
+        await tester.pumpAndSettle();
+
+        expect(state.bookById('book-001')!.totalPages, 500);
+        expect(state.bookById('book-001')!.currentPage, 32);
+        expect(find.text('Page 32 of 500'), findsOneWidget);
+      });
+    });
+
+    testWidgets('Start Reading Session opens the full-page timer', (
+      tester,
+    ) async {
       final state = await shelving([MockCatalogue.interiorArchitecture]);
 
       await tester.pumpWidget(
@@ -209,25 +304,43 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Start Reading'), findsOneWidget);
+      expect(find.text('Start Reading Session'), findsOneWidget);
 
-      await tester.tap(find.text('Start Reading'));
+      await tester.tap(find.text('Start Reading Session'));
       await tester.pumpAndSettle();
 
       expect(state.readingBooks.length, 1);
       expect(state.wantToReadBooks, isEmpty);
-      expect(find.text('Mark as Finished'), findsOneWidget);
+      expect(find.byType(ReadingSessionScreen), findsOneWidget);
+      expect(find.text('TIME ELAPSED'), findsOneWidget);
     });
 
-    testWidgets('Mark as Finished completes the book at 100%', (tester) async {
+    testWidgets('Mark as Finished appears in the menu above 90%', (
+      tester,
+    ) async {
       final state = await shelving([MockCatalogue.interiorArchitecture]);
       await state.startReading('book-001');
+      await state.updatePage('book-001', 432);
 
       await tester.pumpWidget(
         _wrap(state, BookDetailScreen(book: detailEntry())),
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(
+        find.byTooltip('More actions for Interior Architecture'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Mark as Finished'), findsNothing);
+      await tester.tapAt(const Offset(20, 200));
+      await tester.pumpAndSettle();
+      await state.updatePage('book-001', 433);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byTooltip('More actions for Interior Architecture'),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Mark as Finished'));
       await tester.pumpAndSettle();
 
@@ -235,11 +348,7 @@ void main() {
       expect(book.status, ReadingStatus.finished);
       expect(book.currentPage, book.totalPages);
       expect(find.text('Read Again'), findsOneWidget);
-      expect(find.text('100% read'), findsNothing); // detail shows page counts
-      expect(
-        find.text('${book.totalPages} of ${book.totalPages} pages'),
-        findsOneWidget,
-      );
+      expect(find.text('Page 480 of 480'), findsOneWidget);
     });
 
     testWidgets('a finished book shows completed progress', (tester) async {
@@ -253,13 +362,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Finished'), findsOneWidget);
-      expect(
-        find.text(
-          '${MockCatalogue.interiorArchitecture.totalPages} of '
-          '${MockCatalogue.interiorArchitecture.totalPages} pages',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Page 480 of 480'), findsOneWidget);
     });
   });
 
@@ -270,7 +373,8 @@ void main() {
       await tester.pumpWidget(_wrap(freshState(), const HomeScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text("You're not reading anything yet"), findsOneWidget);
+      expect(find.text('Start your reading shelf'), findsOneWidget);
+      expect(find.text('Add a book'), findsWidgets);
     });
 
     testWidgets('shows the real reading book and its progress', (tester) async {
@@ -283,7 +387,7 @@ void main() {
 
       expect(find.text('Silent Woods'), findsWidgets);
       // 178 of 356 == 50%
-      expect(find.text('178 of 356 pages (50%)'), findsOneWidget);
+      expect(find.text('Page 178 of 356 · 50%'), findsOneWidget);
     });
 
     testWidgets('Log Progress commits the stepped page to state', (
@@ -295,20 +399,13 @@ void main() {
       await tester.pumpWidget(_wrap(state, const HomeScreen()));
       await tester.pumpAndSettle();
 
-      // Step the page up three times via the increment button.
-      for (var i = 0; i < 3; i++) {
-        await scrollAndTap(tester, find.byIcon(Icons.add).first);
-      }
-      // Not committed yet.
-      expect(state.bookById('book-003')!.currentPage, 0);
-      expect(find.textContaining('Unsaved'), findsOneWidget);
-
-      await scrollAndTap(tester, find.text('Log Progress'));
+      await scrollAndTap(tester, find.text('Log pages manually'));
+      await tester.tap(find.byIcon(Icons.add).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
-      expect(state.bookById('book-003')!.currentPage, 3);
-      expect(find.text('Logged page 3 of 356'), findsOneWidget);
-      expect(find.textContaining('Unsaved'), findsNothing);
+      expect(state.bookById('book-003')!.currentPage, 1);
     });
 
     testWidgets('progress cannot be stepped below zero', (tester) async {
@@ -318,10 +415,10 @@ void main() {
       await tester.pumpWidget(_wrap(state, const HomeScreen()));
       await tester.pumpAndSettle();
 
-      for (var i = 0; i < 3; i++) {
-        await scrollAndTap(tester, find.byIcon(Icons.remove).first);
-      }
-      await scrollAndTap(tester, find.text('Log Progress'));
+      await scrollAndTap(tester, find.text('Log pages manually'));
+      await tester.tap(find.byIcon(Icons.remove).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(state.bookById('book-003')!.currentPage, 0);
@@ -377,26 +474,58 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The Loom'), findsNothing);
     });
+
+    testWidgets('a source filter shows only books from that source', (
+      tester,
+    ) async {
+      final giftBook = MockCatalogue.theLoom.withAcquisitionDetails(
+        source: 'Gift',
+        price: null,
+        currency: 'USD',
+        acquiredDate: null,
+      );
+      final state = await shelving([giftBook, MockCatalogue.silentWoods]);
+      var cleared = false;
+      await tester.pumpWidget(
+        _wrap(
+          state,
+          ShelfScreen(
+            sourceFilter: 'Gift',
+            onClearSourceFilter: () => cleared = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('The Loom'), findsWidgets);
+      expect(find.text('Silent Woods'), findsNothing);
+      expect(find.text('Source: Gift'), findsOneWidget);
+
+      tester.widget<InputChip>(find.byType(InputChip)).onDeleted!();
+      expect(cleared, isTrue);
+    });
   });
 
   group('Profile reflects real state', () {
-    testWidgets('shows zeroed stats on an empty shelf', (tester) async {
+    testWidgets('empty shelf motivates a first reading session', (
+      tester,
+    ) async {
       await tester.pumpWidget(_wrap(freshState(), const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('BOOKS FINISHED'), findsOneWidget);
-      expect(find.text('PAGES READ'), findsOneWidget);
-      expect(find.text('SESSIONS'), findsOneWidget);
-      expect(find.text('No reading sessions recorded yet.'), findsOneWidget);
-      // The real streak, which is zero rather than a flattering placeholder.
-      expect(find.text('CURRENT STREAK'), findsOneWidget);
-      expect(find.text('LONGEST STREAK'), findsOneWidget);
-      // No fake insight is offered from an empty history.
-      expect(find.text('INSIGHTS'), findsOneWidget);
-      expect(find.textContaining('enough reading behind them'), findsOneWidget);
+      expect(find.text('Book sources'), findsOneWidget);
+      expect(
+        find.text(
+          'Add where you got your books to see what your library costs.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Your first session starts your streak.'), findsWidgets);
+      expect(find.text('Read 10 min today'), findsOneWidget);
+      expect(find.text('INSIGHTS'), findsNothing);
     });
 
-    testWidgets('counts come from recorded sessions, not constants', (
+    testWidgets('the daily goal and streak use recorded sessions', (
       tester,
     ) async {
       final state = await shelving([
@@ -406,8 +535,8 @@ void main() {
       await state.startReading('book-003');
       await state.addSession(
         bookId: 'book-003',
-        startTime: DateTime(2026, 10, 1, 20),
-        endTime: DateTime(2026, 10, 1, 21, 30),
+        startTime: DateTime(2026, 10, 8, 20),
+        endTime: DateTime(2026, 10, 8, 21, 30),
         startPage: 0,
         endPage: 40,
       );
@@ -415,13 +544,8 @@ void main() {
       await tester.pumpWidget(_wrap(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      // Pages come from the session, not from the shelf's progress.
-      expect(find.text('BOOKS FINISHED'), findsOneWidget);
-      expect(find.text('PAGES READ'), findsOneWidget);
-      // 40 pages read, and 40 again as the average per session.
-      expect(find.text('40'), findsNWidgets(2));
-      expect(find.text('1h 30m'), findsOneWidget);
-      expect(find.text('SESSIONS'), findsOneWidget);
+      expect(find.text('90 of 20 minutes'), findsOneWidget);
+      expect(find.text('Read 10 min today'), findsOneWidget);
     });
 
     testWidgets('a streak is derived from real reading days', (tester) async {
@@ -440,11 +564,34 @@ void main() {
       await tester.pumpWidget(_wrap(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('CURRENT STREAK'), findsOneWidget);
-      // The clock in this file's fixtures is 8 Oct, so three consecutive days
-      // ending today is a three-day streak. Current and longest are both 3.
-      expect(find.text('3'), findsWidgets);
-      expect(find.text('days'), findsWidgets);
+      expect(find.text('3-day streak'), findsOneWidget);
+      expect(find.text('60 of 20 minutes'), findsOneWidget);
+    });
+
+    testWidgets('source rows open the matching shelf filter', (tester) async {
+      final giftBook = MockCatalogue.theLoom.withAcquisitionDetails(
+        source: 'Gift',
+        price: null,
+        currency: 'USD',
+        acquiredDate: null,
+      );
+      final state = await shelving([giftBook]);
+      String? selectedSource;
+
+      await tester.pumpWidget(
+        _wrap(
+          state,
+          ProfileScreen(onSourceSelected: (source) => selectedSource = source),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final giftSource = find.text('Gift');
+      await tester.ensureVisible(giftSource);
+      await tester.pumpAndSettle();
+      await tester.tap(giftSource);
+
+      expect(selectedSource, 'Gift');
     });
 
     testWidgets('routes to reading history and goals', (tester) async {

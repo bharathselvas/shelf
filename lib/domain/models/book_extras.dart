@@ -35,13 +35,17 @@ class Note {
     this.page,
     required this.createdAt,
     DateTime? updatedAt,
-  })  : text = text.trim(),
-        updatedAt = updatedAt ?? createdAt {
+  }) : text = text.trim(),
+       updatedAt = updatedAt ?? createdAt {
     if (id.trim().isEmpty) {
       throw ArgumentError.value(id, 'id', 'Note id must be non-empty.');
     }
     if (bookId.trim().isEmpty) {
-      throw ArgumentError.value(bookId, 'bookId', 'Note bookId must be non-empty.');
+      throw ArgumentError.value(
+        bookId,
+        'bookId',
+        'Note bookId must be non-empty.',
+      );
     }
     if (this.text.isEmpty) {
       throw ArgumentError.value(text, 'text', 'Note text must be non-empty.');
@@ -54,15 +58,19 @@ class Note {
 
   bool get isPinnedToPage => page != null;
 
-  Note copyWith({String? text, int? page, bool clearPage = false, DateTime? updatedAt}) =>
-      Note(
-        id: id,
-        bookId: bookId,
-        text: text ?? this.text,
-        page: clearPage ? null : (page ?? this.page),
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  Note copyWith({
+    String? text,
+    int? page,
+    bool clearPage = false,
+    DateTime? updatedAt,
+  }) => Note(
+    id: id,
+    bookId: bookId,
+    text: text ?? this.text,
+    page: clearPage ? null : (page ?? this.page),
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -98,14 +106,16 @@ class Bookmark {
     required this.page,
     String? label,
     required this.createdAt,
-  }) : label = (label == null || label.trim().isEmpty)
-            ? null
-            : label.trim() {
+  }) : label = (label == null || label.trim().isEmpty) ? null : label.trim() {
     if (id.trim().isEmpty) {
       throw ArgumentError.value(id, 'id', 'Bookmark id must be non-empty.');
     }
     if (bookId.trim().isEmpty) {
-      throw ArgumentError.value(bookId, 'bookId', 'Bookmark bookId must be non-empty.');
+      throw ArgumentError.value(
+        bookId,
+        'bookId',
+        'Bookmark bookId must be non-empty.',
+      );
     }
     if (page < 0) {
       throw ArgumentError.value(page, 'page', 'Bookmark page must be >= 0.');
@@ -152,6 +162,7 @@ class Quote {
 
   /// Page the quote was found on, or `null`.
   final int? page;
+  final bool isFavorite;
 
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -161,15 +172,20 @@ class Quote {
     required this.bookId,
     required String text,
     this.page,
+    this.isFavorite = false,
     required this.createdAt,
     DateTime? updatedAt,
-  })  : text = text.trim(),
-        updatedAt = updatedAt ?? createdAt {
+  }) : text = text.trim(),
+       updatedAt = updatedAt ?? createdAt {
     if (id.trim().isEmpty) {
       throw ArgumentError.value(id, 'id', 'Quote id must be non-empty.');
     }
     if (bookId.trim().isEmpty) {
-      throw ArgumentError.value(bookId, 'bookId', 'Quote bookId must be non-empty.');
+      throw ArgumentError.value(
+        bookId,
+        'bookId',
+        'Quote bookId must be non-empty.',
+      );
     }
     if (this.text.isEmpty) {
       throw ArgumentError.value(text, 'text', 'Quote text must be non-empty.');
@@ -180,15 +196,21 @@ class Quote {
     }
   }
 
-  Quote copyWith({String? text, int? page, bool clearPage = false, DateTime? updatedAt}) =>
-      Quote(
-        id: id,
-        bookId: bookId,
-        text: text ?? this.text,
-        page: clearPage ? null : (page ?? this.page),
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  Quote copyWith({
+    String? text,
+    int? page,
+    bool clearPage = false,
+    bool? isFavorite,
+    DateTime? updatedAt,
+  }) => Quote(
+    id: id,
+    bookId: bookId,
+    text: text ?? this.text,
+    page: clearPage ? null : (page ?? this.page),
+    isFavorite: isFavorite ?? this.isFavorite,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -196,13 +218,51 @@ class Quote {
       other.id == id &&
       other.bookId == bookId &&
       other.text == text &&
-      other.page == page;
+      other.page == page &&
+      other.isFavorite == isFavorite;
 
   @override
-  int get hashCode => Object.hash(id, bookId, text, page);
+  int get hashCode => Object.hash(id, bookId, text, page, isFavorite);
 
   @override
   String toString() => 'Quote($id, book: $bookId, page: $page)';
+}
+
+/// A reader-created quote that is not attributed to a book.
+class PersonalQuote {
+  final String id;
+  final String text;
+  final bool isFavorite;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  PersonalQuote({
+    required this.id,
+    required String text,
+    this.isFavorite = false,
+    required this.createdAt,
+    DateTime? updatedAt,
+  }) : text = text.trim(),
+       updatedAt = updatedAt ?? createdAt {
+    if (id.trim().isEmpty) {
+      throw ArgumentError.value(id, 'id', 'Quote id must be non-empty.');
+    }
+    if (this.text.isEmpty) {
+      throw ArgumentError.value(text, 'text', 'Quote text must be non-empty.');
+    }
+  }
+
+  PersonalQuote copyWith({
+    String? text,
+    bool? isFavorite,
+    DateTime? updatedAt,
+  }) => PersonalQuote(
+    id: id,
+    text: text ?? this.text,
+    isFavorite: isFavorite ?? this.isFavorite,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 }
 
 /// A reader's private 1–5 star rating and optional written review for a book.
@@ -227,13 +287,23 @@ class Review {
     String? review,
     required this.createdAt,
     DateTime? updatedAt,
-  })  : review = (review == null || review.trim().isEmpty) ? null : review.trim(),
-        updatedAt = updatedAt ?? createdAt {
+  }) : review = (review == null || review.trim().isEmpty)
+           ? null
+           : review.trim(),
+       updatedAt = updatedAt ?? createdAt {
     if (bookId.trim().isEmpty) {
-      throw ArgumentError.value(bookId, 'bookId', 'Review bookId must be non-empty.');
+      throw ArgumentError.value(
+        bookId,
+        'bookId',
+        'Review bookId must be non-empty.',
+      );
     }
     if (rating < 1 || rating > 5) {
-      throw ArgumentError.value(rating, 'rating', 'Rating must be between 1 and 5.');
+      throw ArgumentError.value(
+        rating,
+        'rating',
+        'Rating must be between 1 and 5.',
+      );
     }
   }
 

@@ -23,15 +23,18 @@ class _Clock {
   void advance(Duration by) => now = now.add(by);
 }
 
-Book _book(String id, {int? totalPages = 320, List<String> genres = const ['Fiction']}) =>
-    Book(
-      id: id,
-      title: 'Book $id',
-      author: 'Author $id',
-      coverUrl: '',
-      genres: genres,
-      totalPages: totalPages,
-    );
+Book _book(
+  String id, {
+  int? totalPages = 320,
+  List<String> genres = const ['Fiction'],
+}) => Book(
+  id: id,
+  title: 'Book $id',
+  author: 'Author $id',
+  coverUrl: '',
+  genres: genres,
+  totalPages: totalPages,
+);
 
 ShelfBook _entry(
   String id, {
@@ -126,31 +129,31 @@ void main() {
       expect(progress.percent, 100);
     });
 
-    test('saving the same slot twice edits it rather than duplicating', () async {
-      await build([_entry('b1')]);
-      await state.saveGoal(
-        type: ReadingGoalType.booksPerYear,
-        target: 10,
-        year: 2026,
-      );
-      await state.saveGoal(
-        type: ReadingGoalType.booksPerYear,
-        target: 20,
-        year: 2026,
-      );
+    test(
+      'saving the same slot twice edits it rather than duplicating',
+      () async {
+        await build([_entry('b1')]);
+        await state.saveGoal(
+          type: ReadingGoalType.booksPerYear,
+          target: 10,
+          year: 2026,
+        );
+        await state.saveGoal(
+          type: ReadingGoalType.booksPerYear,
+          target: 20,
+          year: 2026,
+        );
 
-      final goals = await state.goals();
-      expect(goals, hasLength(1));
-      expect(goals.single.target, 20);
-    });
+        final goals = await state.goals();
+        expect(goals, hasLength(1));
+        expect(goals.single.target, 20);
+      },
+    );
 
     test('a target below one is refused', () async {
       await build([_entry('b1')]);
       expect(
-        await state.saveGoal(
-          type: ReadingGoalType.booksPerYear,
-          target: 0,
-        ),
+        await state.saveGoal(type: ReadingGoalType.booksPerYear, target: 0),
         isFalse,
       );
       expect(state.lastValidationError, ShelfValidationError.invalidGoalTarget);
@@ -180,8 +183,9 @@ void main() {
         year: 2026,
         month: 9,
       );
-      final september = (await state.goalProgress())
-          .firstWhere((g) => g.goal.month == 9);
+      final september = (await state.goalProgress()).firstWhere(
+        (g) => g.goal.month == 9,
+      );
       expect(september.current, 1);
     });
 
@@ -247,10 +251,7 @@ void main() {
       expect(await state.addNote(bookId: 'b1', text: '   '), isFalse);
       expect(state.lastValidationError, ShelfValidationError.emptyText);
 
-      expect(
-        await state.addNote(bookId: 'b1', text: 'x', page: -2),
-        isFalse,
-      );
+      expect(await state.addNote(bookId: 'b1', text: 'x', page: -2), isFalse);
       expect(state.lastValidationError, ShelfValidationError.negativePage);
       expect((await state.bookContent('b1')).notes, isEmpty);
     });
@@ -272,20 +273,16 @@ void main() {
       expect(content.bookmarks.map((b) => b.page), [41, 90]);
 
       expect(await state.deleteBookmark(content.bookmarks.first.id), isTrue);
-      expect(
-        (await state.bookContent('b1')).bookmarks.map((b) => b.page),
-        [90],
-      );
+      expect((await state.bookContent('b1')).bookmarks.map((b) => b.page), [
+        90,
+      ]);
     });
 
     test('the same page cannot be bookmarked twice', () async {
       await build([_entry('b1')]);
       expect(await state.addBookmark(bookId: 'b1', page: 41), isTrue);
       expect(await state.addBookmark(bookId: 'b1', page: 41), isFalse);
-      expect(
-        state.lastValidationError,
-        ShelfValidationError.duplicateBookmark,
-      );
+      expect(state.lastValidationError, ShelfValidationError.duplicateBookmark);
       expect((await state.bookContent('b1')).bookmarks, hasLength(1));
     });
 
@@ -300,7 +297,11 @@ void main() {
     test('add, edit and delete', () async {
       await build([_entry('b1')]);
       expect(
-        await state.addQuote(bookId: 'b1', text: 'A line worth keeping.', page: 7),
+        await state.addQuote(
+          bookId: 'b1',
+          text: 'A line worth keeping.',
+          page: 7,
+        ),
         isTrue,
       );
       final content = await state.bookContent('b1');
@@ -390,7 +391,10 @@ void main() {
       await session('b1', DateTime(2026, 10, 8, 20), pages: 25);
       final id = (await sessions.allSessions()).single.id;
 
-      expect((await state.analytics(AnalyticsPeriod.today)).summary.pagesRead, 25);
+      expect(
+        (await state.analytics(AnalyticsPeriod.today)).summary.pagesRead,
+        25,
+      );
 
       await state.updateSession(
         id: id,
@@ -400,7 +404,10 @@ void main() {
         endPage: 90,
       );
 
-      expect((await state.analytics(AnalyticsPeriod.today)).summary.pagesRead, 90);
+      expect(
+        (await state.analytics(AnalyticsPeriod.today)).summary.pagesRead,
+        90,
+      );
     });
 
     test('a streak is zero with no sessions', () async {
@@ -437,10 +444,7 @@ void main() {
     });
 
     test('insights appear once there is enough data', () async {
-      await build([
-        _entry('b1', status: ReadingStatus.finished),
-        _entry('b2'),
-      ]);
+      await build([_entry('b1', status: ReadingStatus.finished), _entry('b2')]);
       // Ten sessions, every one on a Monday, walking back weekly from the
       // Monday before the mocked "today" (8 Oct 2026, a Thursday). Seeding
       // days after the clock would make all-time legitimately drop them.
@@ -501,19 +505,22 @@ void main() {
       expect(stats.lastReadAt, isNull);
     });
 
-    test('a book with no sessions still reports its page count honestly', () async {
-      await build([
-        ShelfBook(
-          book: _book('b1', totalPages: null),
-          status: ReadingStatus.reading,
-          currentPage: 42,
-        ),
-      ]);
-      final entry = state.bookById('b1')!;
-      expect(entry.totalPages, isNull);
-      expect(entry.progressPercent, 0, reason: 'no invented page count');
-      expect(entry.progressLabel, 'Page 42');
-    });
+    test(
+      'a book with no sessions still reports its page count honestly',
+      () async {
+        await build([
+          ShelfBook(
+            book: _book('b1', totalPages: null),
+            status: ReadingStatus.reading,
+            currentPage: 42,
+          ),
+        ]);
+        final entry = state.bookById('b1')!;
+        expect(entry.totalPages, isNull);
+        expect(entry.progressPercent, 0, reason: 'no invented page count');
+        expect(entry.progressLabel, 'Page 42');
+      },
+    );
   });
 
   group('history is untouched by progress edits', () {
@@ -522,14 +529,71 @@ void main() {
       await state.updatePage('b1', 200);
       expect(await state.allSessions(), isEmpty);
       expect((await state.streak()).current, 0);
-      expect((await state.analytics(AnalyticsPeriod.allTime)).sessions, isEmpty);
+      expect(
+        (await state.analytics(AnalyticsPeriod.allTime)).sessions,
+        isEmpty,
+      );
     });
 
     test('adding a book does not create reading history', () async {
       await build();
       await state.addBook(_book('b1').copy());
       expect(await state.allSessions(), isEmpty);
-      expect((await state.analytics(AnalyticsPeriod.allTime)).sessions, isEmpty);
+      expect(
+        (await state.analytics(AnalyticsPeriod.allTime)).sessions,
+        isEmpty,
+      );
+    });
+  });
+
+  group('book acquisition and page counts', () {
+    test(
+      'acquisition details and page-count edits update the shelf record',
+      () async {
+        await build([_entry('b1', currentPage: 250)]);
+
+        expect(
+          await state.updateBookAcquisition(
+            bookId: 'b1',
+            source: 'From Mira',
+            price: 12.99,
+            currency: 'eur',
+            acquiredDate: DateTime(2026, 10, 4, 17),
+          ),
+          isTrue,
+        );
+        final acquired = state.bookById('b1')!.book;
+        expect(acquired.source, 'From Mira');
+        expect(acquired.price, 12.99);
+        expect(acquired.currency, 'EUR');
+        expect(acquired.acquiredDate, DateTime(2026, 10, 4));
+
+        expect(await state.updateTotalPages('b1', 180), isTrue);
+        final updated = state.bookById('b1')!;
+        expect(updated.totalPages, 180);
+        expect(updated.currentPage, 180);
+      },
+    );
+
+    test('invalid acquisition values and page counts are refused', () async {
+      await build([_entry('b1')]);
+
+      expect(
+        await state.updateBookAcquisition(
+          bookId: 'b1',
+          source: 'Bought',
+          price: -1,
+          currency: 'USD',
+          acquiredDate: null,
+        ),
+        isFalse,
+      );
+      expect(
+        state.lastValidationError,
+        ShelfValidationError.invalidAcquisitionDetails,
+      );
+      expect(await state.updateTotalPages('b1', 0), isFalse);
+      expect(state.lastValidationError, ShelfValidationError.invalidBookLength);
     });
   });
 }

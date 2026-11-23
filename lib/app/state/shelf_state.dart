@@ -126,6 +126,10 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   final ShelfRepository shelfRepository;
   final BookRepository bookRepository;
 
+  /// Avoids repeatedly asking the catalogue to repair the same legacy cover
+  /// URL while a placeholder is displayed (including across rebuilt widgets).
+  final Set<String> _coverRefreshesAttempted = <String>{};
+
   /// Durable reader identity, when the backend owns it.
   ///
   /// Optional because a backend may hand [profile] in as a snapshot without
@@ -507,16 +511,53 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
 
   bool contains(String id) => bookById(id) != null;
 
+  /// Repairs a legacy Google Books image URL that now serves its placeholder.
+  /// Only the cover URL is persisted; a failed catalogue request leaves the
+  /// reader's existing book and progress untouched.
+  Future<bool> refreshStaleBookCover(String bookId) async {
+    final entry = bookById(bookId);
+    if (entry == null || !_isStaleGoogleCover(entry.book)) return false;
+    if (!_coverRefreshesAttempted.add(bookId)) return false;
+
+    try {
+      final refreshed = await bookRepository.getBook(bookId);
+      final coverUrl = refreshed?.coverUrl;
+      if (coverUrl == null || coverUrl.isEmpty) return false;
+      final uri = Uri.tryParse(coverUrl);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          coverUrl == entry.book.coverUrl ||
+          !uri.queryParameters.containsKey('imgtk')) {
+        return false;
+      }
+      final changed = await shelfRepository.updateBookCover(bookId, coverUrl);
+      if (changed) await _reload();
+      return changed;
+    } catch (_) {
+      // Cover repair is best-effort. The existing placeholder fallback stays
+      // available when the device is offline or the catalogue is unavailable.
+      return false;
+    }
+  }
+
+  bool _isStaleGoogleCover(Book book) {
+    final uri = Uri.tryParse(book.coverUrl);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host == 'books.google.com' &&
+        uri.path == '/books/content' &&
+        uri.queryParameters['id'] == book.id &&
+        uri.queryParameters['source'] == 'gbs_api' &&
+        (!uri.queryParameters.containsKey('imgtk') ||
+            uri.queryParameters['zoom'] == '2');
+  }
+
   /// Catalogue search, delegated to the book repository.
   Future<List<Book>> searchBooks(String query) =>
       bookRepository.searchBooks(query);
 
   /// Whole catalogue, e.g. for the search sheet's initial list.
   Future<List<Book>> getCatalogue() => bookRepository.getCatalogue();
-
-  /// Books shown in the decorative spine row, capped so the row stays legible.
-  List<ShelfBook> get spineBooks =>
-      _library.length <= 7 ? allBooks : _library.take(7).toList();
 
   /// Total pages across every book the reader has progressed through.
   ///
@@ -835,6 +876,17 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   /// Deletes a quote.
   Future<bool> deleteQuote(String id) => _content.deleteQuote(id);
 
+  Future<bool> addPersonalQuote({required String text}) =>
+      _content.addPersonalQuote(text: text);
+
+  Future<bool> deletePersonalQuote(String id) =>
+      _content.deletePersonalQuote(id);
+
+  Future<bool> setQuoteFavorite({
+    required String id,
+    required bool isFavorite,
+  }) => _content.setQuoteFavorite(id: id, isFavorite: isFavorite);
+
   /// Creates or replaces the reader's rating and optional review for a book.
   Future<bool> setReview({
     required String bookId,
@@ -855,6 +907,98 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
     () => shelfRepository.addBook(book),
     onRefused: ShelfValidationError.alreadyOnShelf,
   );
+
+  /// Saves the reader's acquisition details without replacing catalogue data.
+  Future<bool> updateBookAcquisition({
+    required String bookId,
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  }) async {
+    final entry = bookById(bookId);
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    if (source.trim().isEmpty ||
+        currency.trim().isEmpty ||
+        (price != null && (!price.isFinite || price < 0))) {
+      _reject(ShelfValidationError.invalidAcquisitionDetails);
+      return false;
+    }
+    final current = entry.book;
+    final sourceValue = source.trim();
+    final currencyValue = currency.trim().toUpperCase();
+    final dateValue = acquiredDate == null
+        ? null
+        : DateTime(acquiredDate.year, acquiredDate.month, acquiredDate.day);
+    if (current.source == sourceValue &&
+        current.price == price &&
+        current.currency == currencyValue &&
+        current.acquiredDate == dateValue) {
+      _clearFailure();
+      return true;
+    }
+    return _mutate(
+      () => shelfRepository.updateBookAcquisition(
+        bookId: bookId,
+        source: sourceValue,
+        price: price,
+        currency: currencyValue,
+        acquiredDate: dateValue,
+      ),
+      onRefused: ShelfValidationError.unknownBook,
+    );
+  }
+
+  /// Saves a known positive page count and applies the page-range invariant.
+  Future<bool> updateTotalPages(String bookId, int totalPages) async {
+    final entry = bookById(bookId);
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    if (totalPages < 1) {
+      _reject(ShelfValidationError.invalidBookLength);
+      return false;
+    }
+    if (entry.totalPages == totalPages) {
+      _clearFailure();
+      return true;
+    }
+    return _mutate(
+      () => shelfRepository.updateTotalPages(bookId, totalPages),
+      onRefused: ShelfValidationError.unknownBook,
+    );
+  }
+
+  /// Tries the catalogue once for a missing page count, then saves only a
+  /// positive result. A failed lookup remains a missing value for the UI to
+  /// ask the reader to enter.
+  final Set<String> _pageCountRefreshesAttempted = <String>{};
+
+  Future<int?> refreshPageCount(String bookId) async {
+    final entry = bookById(bookId);
+    if (entry == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return null;
+    }
+    final existing = entry.totalPages;
+    if (existing != null && existing > 0) return existing;
+    if (!_pageCountRefreshesAttempted.add(bookId)) return null;
+
+    try {
+      final result = await bookRepository.getBook(bookId);
+      final pageCount = result?.totalPages;
+      if (pageCount == null || pageCount < 1) return null;
+      if (!await updateTotalPages(bookId, pageCount)) return null;
+      return bookById(bookId)?.totalPages;
+    } catch (error) {
+      _lastError = error;
+      return null;
+    }
+  }
 
   /// WANT_TO_READ -> READING.
   ///

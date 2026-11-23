@@ -210,7 +210,7 @@ void main() {
       // Pinned so a schema bump is a deliberate edit to this test rather than a
       // silent change: `shelfSchemaVersion` alone would pass whatever the
       // constant said.
-      expect(shelfSchemaVersion, 4);
+      expect(shelfSchemaVersion, 6);
     });
 
     test('the sessions table and its history indexes exist', () {
@@ -308,8 +308,8 @@ void main() {
       db.dispose();
     });
 
-    test('a V1 database migrates all the way to V3 in one open', () async {
-      final dir = await Directory.systemTemp.createTemp('shelf_v1_v3_');
+    test('a V1 database migrates all the way to current in one open', () async {
+      final dir = await Directory.systemTemp.createTemp('shelf_v1_current_');
       addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/shelf.db');
 

@@ -44,7 +44,8 @@ class BookNotesSection extends StatelessWidget {
       title: 'NOTES',
       icon: Icons.sticky_note_2_outlined,
       count: notes?.length ?? 0,
-      emptyMessage: 'No notes yet. Jot down a thought or a quote you want to '
+      emptyMessage:
+          'No notes yet. Jot down a thought or a quote you want to '
           'remember.',
       actionLabel: 'Add note',
       onAction: enabled
@@ -59,22 +60,24 @@ class BookNotesSection extends StatelessWidget {
           ? null
           : Column(
               children: [
-                for (final note in notes!) _NoteRow(
-                  note: note,
-                  onEdit: enabled
-                      ? () => _openEditor(
-                          context,
-                          currentPage: currentPage,
-                          totalPages: totalPages,
-                          existing: BookTextDraft(
-                            text: note.text,
-                            page: note.page,
-                          ),
-                          onSubmit: (text, page) => onEdit(note.id, text, page),
-                        )
-                      : null,
-                  onDelete: enabled ? () => onDelete(note.id) : null,
-                ),
+                for (final note in notes!)
+                  _NoteRow(
+                    note: note,
+                    onEdit: enabled
+                        ? () => _openEditor(
+                            context,
+                            currentPage: currentPage,
+                            totalPages: totalPages,
+                            existing: BookTextDraft(
+                              text: note.text,
+                              page: note.page,
+                            ),
+                            onSubmit: (text, page) =>
+                                onEdit(note.id, text, page),
+                          )
+                        : null,
+                    onDelete: enabled ? () => onDelete(note.id) : null,
+                  ),
               ],
             ),
     );
@@ -112,13 +115,13 @@ class BookBookmarksSection extends StatelessWidget {
     final sorted = bookmarks == null
         ? null
         : (List<Bookmark>.of(bookmarks!)
-          ..sort((a, b) => a.page.compareTo(b.page)));
+            ..sort((a, b) => a.page.compareTo(b.page)));
 
     return _ContentSection(
       title: 'BOOKMARKS',
       icon: Icons.bookmark_outline_rounded,
       count: sorted?.length ?? 0,
-      emptyMessage: 'No bookmarks yet. Mark a page you want to come back to.',
+      emptyMessage: 'No bookmarks yet.',
       actionLabel: 'Bookmark this page',
       onAction: enabled
           ? () => _openBookmarkSheet(context, currentPage, totalPages)
@@ -151,10 +154,8 @@ class BookBookmarksSection extends StatelessWidget {
     final result = await showModalBottomSheet<({int page, String? label})>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => BookmarkEditorSheet(
-        currentPage: currentPage,
-        totalPages: totalPages,
-      ),
+      builder: (_) =>
+          BookmarkEditorSheet(currentPage: currentPage, totalPages: totalPages),
     );
     if (result != null) await onAdd(bookId, result.page, result.label);
   }
@@ -211,31 +212,32 @@ class BookQuotesSection extends StatelessWidget {
           ? null
           : Column(
               children: [
-                for (final quote in quotes!) _QuoteRow(
-                  quote: quote,
-                  onEdit: enabled
-                      ? () => _openEditor(
-                          context,
-                          currentPage: currentPage,
-                          totalPages: totalPages,
-                          title: 'Edit quote',
-                          label: 'Quote',
-                          hint: 'Type or paste the quote…',
-                          minLines: 3,
-                          existing: BookTextDraft(
-                            text: quote.text,
-                            page: quote.page,
-                          ),
-                          onSubmit: (text, page) => onEdit(quote.id, text, page),
-                        )
-                      : null,
-                  onDelete: enabled ? () => onDelete(quote.id) : null,
-                ),
+                for (final quote in quotes!)
+                  _QuoteRow(
+                    quote: quote,
+                    onEdit: enabled
+                        ? () => _openEditor(
+                            context,
+                            currentPage: currentPage,
+                            totalPages: totalPages,
+                            title: 'Edit quote',
+                            label: 'Quote',
+                            hint: 'Type or paste the quote…',
+                            minLines: 3,
+                            existing: BookTextDraft(
+                              text: quote.text,
+                              page: quote.page,
+                            ),
+                            onSubmit: (text, page) =>
+                                onEdit(quote.id, text, page),
+                          )
+                        : null,
+                    onDelete: enabled ? () => onDelete(quote.id) : null,
+                  ),
               ],
             ),
     );
   }
-
 }
 
 /// Opens the note/quote editor and hands the saved draft to [onSubmit].
@@ -306,7 +308,9 @@ class _ContentSection extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Text(
               title,
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             if (count > 0) ...[
               const SizedBox(width: AppSpacing.xs),
@@ -423,18 +427,37 @@ class _QuoteRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: c.cardMuted,
-        borderRadius: BorderRadius.circular(AppRadii.md),
+        color: c.bookDetailSurface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '“${quote.text}”',
-            style: AppTextStyles.bodyLarge.copyWith(
-              color: c.ink,
-              fontStyle: FontStyle.italic,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '“',
+                style: AppTextStyles.editorialTitle.copyWith(
+                  color: c.primary,
+                  fontSize: 40,
+                  height: 1,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  quote.text,
+                  style: AppTextStyles.editorialTitle.copyWith(
+                    color: c.ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w400,
+                    fontStyle: FontStyle.italic,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.sm),
           Row(
@@ -503,10 +526,7 @@ class _Chip extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: c.primary),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTextStyles.caption.copyWith(color: c.ink),
-          ),
+          Text(label, style: AppTextStyles.caption.copyWith(color: c.ink)),
           if (onDelete != null)
             IconButton(
               onPressed: onDelete,

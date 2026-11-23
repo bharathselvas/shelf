@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shelf/data/local/local_database.dart';
 import 'package:shelf/data/local/local_profile_repository.dart';
 import 'package:shelf/data/local/local_shelf_repository.dart';
+import 'package:shelf/data/local/local_book_content_repositories.dart';
 import 'package:shelf/data/transfer/shelf_transfer_service.dart';
 import 'package:shelf/domain/models/book.dart';
+import 'package:shelf/domain/models/book_extras.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
 import 'package:shelf/domain/models/shelf_import.dart';
@@ -37,7 +41,7 @@ void main() {
         exportedAt: DateTime.utc(2026, 10, 6, 12),
       );
       expect(json, contains('"format": "shelf"'));
-      expect(json, contains('"version": 3'));
+      expect(json, contains('"version": 5'));
       expect(json, contains('"exportedAt": "2026-10-06T12:00:00'));
       expect(json, contains('"books"'));
       expect(json, contains('"shelf"'));
@@ -50,6 +54,7 @@ void main() {
         '"notes"',
         '"bookmarks"',
         '"quotes"',
+        '"personalQuotes"',
         '"reviews"',
       ]) {
         expect(json, contains(section), reason: section);
@@ -78,13 +83,37 @@ void main() {
     test('round trip', () async {
       final source = openInMemoryShelfDatabase();
       await LocalProfileRepository(source).getProfile();
-      await LocalShelfRepository(source).addBook(_book('b1'));
+      await LocalShelfRepository(source).addBook(
+        _book('b1').withAcquisitionDetails(
+          source: 'From Mira',
+          price: 12.99,
+          currency: 'EUR',
+          acquiredDate: DateTime(2026, 1, 4),
+        ),
+      );
+      final content = LocalBookQuoteRepository(source);
+      await content.addQuote(
+        Quote(
+          id: 'book-quote',
+          bookId: 'b1',
+          text: 'Book line',
+          isFavorite: true,
+          createdAt: DateTime.utc(2026, 1, 2),
+        ),
+      );
+      await content.addPersonalQuote(
+        PersonalQuote(
+          id: 'personal-quote',
+          text: 'My own line',
+          isFavorite: true,
+          createdAt: DateTime.utc(2026, 1, 3),
+        ),
+      );
       final shelf = LocalShelfRepository(source);
       await shelf.updateStatus('b1', ReadingStatus.reading);
       await shelf.updateProgress('b1', 120);
-      final json = await ShelfTransferService(source).exportJson(
-        exportedAt: DateTime.utc(2026, 1, 1),
-      );
+      final json = await ShelfTransferService(source)
+          .exportJson(exportedAt: DateTime.utc(2026, 1, 1));
       source.dispose();
 
       final target = openInMemoryShelfDatabase();
@@ -93,6 +122,7 @@ void main() {
       final preview = transfer.parseImport(json);
       expect(preview.bookCount, 1);
       expect(preview.shelfEntryCount, 1);
+      expect(preview.quoteCount, 2);
       await transfer.applyImport(preview);
 
       final entries = await LocalShelfRepository(target).getShelf();
@@ -100,28 +130,58 @@ void main() {
       expect(entries.first.id, 'b1');
       expect(entries.first.status, ReadingStatus.reading);
       expect(entries.first.currentPage, 120);
+      expect(entries.first.book.source, 'From Mira');
+      expect(entries.first.book.price, 12.99);
+      expect(entries.first.book.currency, 'EUR');
+      expect(entries.first.book.acquiredDate, DateTime(2026, 1, 4));
+      final restoredQuotes = LocalBookQuoteRepository(target);
+      expect((await restoredQuotes.allQuotes()).single.isFavorite, isTrue);
+      expect(
+        (await restoredQuotes.allPersonalQuotes()).single.isFavorite,
+        isTrue,
+      );
+    });
+
+    test('v4 backups import acquisition fields with legacy defaults', () async {
+      final source = openInMemoryShelfDatabase();
+      addTearDown(source.dispose);
+      await LocalShelfRepository(source).addBook(_book('legacy'));
+      final exported = jsonDecode(
+        await ShelfTransferService(source).exportJson(),
+      ) as Map<String, dynamic>;
+      exported['version'] = 4;
+      final books = exported['books'] as List<dynamic>;
+      final legacyBook = books.single as Map<String, dynamic>;
+      legacyBook
+        ..remove('source')
+        ..remove('price')
+        ..remove('currency')
+        ..remove('acquiredDate');
+
+      final target = openInMemoryShelfDatabase();
+      addTearDown(target.dispose);
+      final transfer = ShelfTransferService(target);
+      await transfer.applyImport(transfer.parseImport(jsonEncode(exported)));
+
+      final restored = (await LocalShelfRepository(target).getEntry('legacy'))!;
+      expect(restored.book.source, 'Bought');
+      expect(restored.book.price, isNull);
+      expect(restored.book.currency, 'USD');
+      expect(restored.book.acquiredDate, isNull);
     });
   });
 
   group('import: invalid payloads are rejected', () {
     final cases = <String, String>{
       'invalid JSON': 'not json {',
-      'wrong format':
-          '{"format":"other","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
-      'unsupported version':
-          '{"format":"shelf","version":99,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
-      'missing exportedAt':
-          '{"format":"shelf","version":1,"profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[]}',
-      'missing profile fields':
-          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p"},"books":[],"shelf":[]}',
-      'invalid enum':
-          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[{"bookId":"b1","status":"archived","currentPage":0}]}',
-      'invalid page number':
-          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","title":"x","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[{"bookId":"b1","status":"reading","currentPage":500}]}',
-      'duplicate book':
-          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100},{"id":"b1","title":"t2","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[]}',
-      'dangling book ref':
-          '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"https://example.com/a.jpg","memberSince":"2026"},"books":[],"shelf":[{"bookId":"ghost","status":"reading","currentPage":0}]}',
+      'wrong format': '{"format":"other","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
+      'unsupported version': '{"format":"shelf","version":99,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[],"settings":{"readingGoal":12,"appearance":"light"}}',
+      'missing exportedAt': '{"format":"shelf","version":1,"profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[],"shelf":[]}',
+      'missing profile fields': '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p"},"books":[],"shelf":[]}',
+      'invalid enum': '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[{"bookId":"b1","status":"archived","currentPage":0}]}',
+      'invalid page number': '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","title":"x","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[{"bookId":"b1","status":"reading","currentPage":500}]}',
+      'duplicate book': '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"","memberSince":"2026"},"books":[{"id":"b1","title":"t","author":"a","coverUrl":"c","genres":[],"totalPages":100},{"id":"b1","title":"t2","author":"a","coverUrl":"c","genres":[],"totalPages":100}],"shelf":[]}',
+      'dangling book ref': '{"format":"shelf","version":1,"exportedAt":"2026-01-01T00:00:00Z","profile":{"id":"p","name":"n","avatarUrl":"https://example.com/a.jpg","memberSince":"2026"},"books":[],"shelf":[{"bookId":"ghost","status":"reading","currentPage":0}]}',
     };
 
     for (final entry in cases.entries) {
@@ -200,9 +260,8 @@ void main() {
         ),
       );
 
-      final json = await ShelfTransferService(source).exportJson(
-        exportedAt: DateTime.utc(2026, 1, 1),
-      );
+      final json = await ShelfTransferService(source)
+          .exportJson(exportedAt: DateTime.utc(2026, 1, 1));
       expect(json, contains('Sam Rivera'));
 
       final target = openInMemoryShelfDatabase();
@@ -231,9 +290,8 @@ void main() {
       await sourceProfiles.saveProfile(
         (await sourceProfiles.getProfile()).copyWith(name: 'Imported Reader'),
       );
-      final json = await ShelfTransferService(source).exportJson(
-        exportedAt: DateTime.utc(2026, 1, 1),
-      );
+      final json = await ShelfTransferService(source)
+          .exportJson(exportedAt: DateTime.utc(2026, 1, 1));
 
       final target = openInMemoryShelfDatabase();
       addTearDown(target.dispose);
@@ -266,9 +324,8 @@ void main() {
       // No LocalProfileRepository.getProfile() call: the table is empty, so the
       // export carries `"profile": null`.
       await LocalShelfRepository(source).addBook(_book('b1'));
-      final json = await ShelfTransferService(source).exportJson(
-        exportedAt: DateTime.utc(2026, 1, 1),
-      );
+      final json = await ShelfTransferService(source)
+          .exportJson(exportedAt: DateTime.utc(2026, 1, 1));
       expect(json, contains('"profile": null'));
 
       final target = openInMemoryShelfDatabase();

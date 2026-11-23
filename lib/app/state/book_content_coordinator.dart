@@ -116,12 +116,11 @@ class BookContentCoordinator {
   }
 
   /// Deletes a note.
-  Future<bool> deleteNote(String id) =>
-      deleteUsing(
-        _host.contentRepositories?.notes.deleteNote,
-        id,
-        ShelfValidationError.noteNotFound,
-      );
+  Future<bool> deleteNote(String id) => deleteUsing(
+    _host.contentRepositories?.notes.deleteNote,
+    id,
+    ShelfValidationError.noteNotFound,
+  );
 
   /// Adds a page bookmark, refusing a second bookmark on the same page.
   Future<bool> addBookmark({
@@ -169,12 +168,11 @@ class BookContentCoordinator {
   }
 
   /// Deletes a bookmark.
-  Future<bool> deleteBookmark(String id) =>
-      deleteUsing(
-        _host.contentRepositories?.bookmarks.deleteBookmark,
-        id,
-        ShelfValidationError.bookmarkNotFound,
-      );
+  Future<bool> deleteBookmark(String id) => deleteUsing(
+    _host.contentRepositories?.bookmarks.deleteBookmark,
+    id,
+    ShelfValidationError.bookmarkNotFound,
+  );
 
   /// Adds a saved quote. Never blank.
   Future<bool> addQuote({
@@ -254,12 +252,63 @@ class BookContentCoordinator {
   }
 
   /// Deletes a quote.
-  Future<bool> deleteQuote(String id) =>
-      deleteUsing(
-        _host.contentRepositories?.quotes.deleteQuote,
-        id,
-        ShelfValidationError.quoteNotFound,
+  Future<bool> deleteQuote(String id) => deleteUsing(
+    _host.contentRepositories?.quotes.deleteQuote,
+    id,
+    ShelfValidationError.quoteNotFound,
+  );
+
+  Future<bool> addPersonalQuote({required String text}) async {
+    final repo = _checkedRepo((r) => r.quotes);
+    if (repo == null) return false;
+    if (text.trim().isEmpty) {
+      _host.reject(ShelfValidationError.emptyText);
+      return false;
+    }
+    final now = _host.nowUtc();
+    try {
+      await repo.addPersonalQuote(
+        PersonalQuote(
+          id: _host.ids.next('personal_quote'),
+          text: text,
+          createdAt: now,
+          updatedAt: now,
+        ),
       );
+    } catch (e) {
+      _host.fail(e);
+      return false;
+    }
+    _host.clearFailure();
+    _host.notify();
+    return true;
+  }
+
+  Future<bool> deletePersonalQuote(String id) => deleteUsing(
+    _host.contentRepositories?.quotes.deletePersonalQuote,
+    id,
+    ShelfValidationError.quoteNotFound,
+  );
+
+  Future<bool> setQuoteFavorite({
+    required String id,
+    required bool isFavorite,
+  }) async {
+    final repo = _checkedRepo((r) => r.quotes);
+    if (repo == null) return false;
+    try {
+      if (!await repo.setFavorite(id: id, isFavorite: isFavorite)) {
+        _host.reject(ShelfValidationError.quoteNotFound);
+        return false;
+      }
+    } catch (e) {
+      _host.fail(e);
+      return false;
+    }
+    _host.clearFailure();
+    _host.notify();
+    return true;
+  }
 
   /// Creates or replaces the reader's rating and optional review for a book.
   Future<bool> setReview({

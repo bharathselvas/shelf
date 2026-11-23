@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
+
 import 'helpers/mock/mock_book_repository.dart';
 import 'helpers/mock/mock_profile_repository.dart';
 import 'helpers/mock/mock_shelf_repository.dart';
+
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 import 'package:shelf/domain/models/shelf_book.dart';
@@ -46,6 +48,29 @@ class ExplodingShelfRepository implements ShelfRepository {
   @override
   Future<bool> updateProgress(String bookId, int page) =>
       inner.updateProgress(bookId, page);
+
+  @override
+  Future<bool> updateBookCover(String bookId, String coverUrl) =>
+      inner.updateBookCover(bookId, coverUrl);
+
+  @override
+  Future<bool> updateBookAcquisition({
+    required String bookId,
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  }) => inner.updateBookAcquisition(
+    bookId: bookId,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
+  );
+
+  @override
+  Future<bool> updateTotalPages(String bookId, int totalPages) =>
+      inner.updateTotalPages(bookId, totalPages);
 
   @override
   Future<bool> removeBook(String bookId) => inner.removeBook(bookId);
@@ -102,10 +127,9 @@ void main() {
     test('search goes through the book repository', () async {
       final state = testMocks();
 
-      expect(
-        (await state.searchBooks('silent')).map((b) => b.title),
-        ['Silent Woods'],
-      );
+      expect((await state.searchBooks('silent')).map((b) => b.title), [
+        'Silent Woods',
+      ]);
       expect(await state.searchBooks('zzzznotfound'), isEmpty);
       expect((await state.searchBooks('')).length, 8);
     });
@@ -113,9 +137,7 @@ void main() {
 
   group('failure containment', () {
     test('unexpected backend errors fail safe with lastError', () async {
-      final state = stateOver(
-        ExplodingShelfRepository(MockShelfRepository()),
-      );
+      final state = stateOver(ExplodingShelfRepository(MockShelfRepository()));
       var notifications = 0;
       state.addListener(() => notifications++);
 
@@ -142,8 +164,11 @@ void main() {
       final state = testMocks();
       await state.addBook(book());
 
-      expect(await state.addBook(book()), isFalse,
-          reason: 'duplicate is expected, not exceptional');
+      expect(
+        await state.addBook(book()),
+        isFalse,
+        reason: 'duplicate is expected, not exceptional',
+      );
       expect(state.lastError, isNull);
     });
   });
@@ -161,7 +186,6 @@ void main() {
       expect(state.bookById('b1')!.currentPage, 100);
       expect(state.totalPagesRead, 100);
       expect(state.genreCounts(), {'Fiction': 1, 'Adventure': 1});
-      expect(state.spineBooks.map((b) => b.id), ['b1']);
       expect(state.longestBook!.id, 'b1');
       expect(state.finishedBooks, isEmpty);
       expect(state.wantToReadBooks, isEmpty);
@@ -177,11 +201,10 @@ void main() {
       );
       final counts = state.genreCounts();
       counts['Fiction'] = 99;
-      expect(
-        state.genreCounts(),
-        {'Fiction': 1, 'Adventure': 1},
-        reason: 'genre map is a fresh copy per call',
-      );
+      expect(state.genreCounts(), {
+        'Fiction': 1,
+        'Adventure': 1,
+      }, reason: 'genre map is a fresh copy per call');
       expect(state.bookCount, 1);
     });
 

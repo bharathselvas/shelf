@@ -11,7 +11,9 @@ import 'package:shelf/features/book/presentation/screens/book_detail_screen.dart
 import 'package:shelf/features/goals/presentation/screens/goals_screen.dart';
 import 'package:shelf/features/home/presentation/screens/home_screen.dart';
 import 'package:shelf/features/profile/presentation/screens/profile_screen.dart';
+import 'package:shelf/features/quotes/presentation/screens/quotes_screen.dart';
 import 'package:shelf/features/session/presentation/screens/reading_history_screen.dart';
+import 'package:shelf/features/session/presentation/screens/reading_session_screen.dart';
 import 'package:shelf/features/session/presentation/widgets/session_editor_form.dart';
 import 'package:shelf/features/settings/presentation/screens/settings_screen.dart';
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
@@ -99,10 +101,15 @@ Widget _wrap(ShelfState state, Widget child) => ShelfScope(
 List<(String, Widget Function(ShelfState))> _screens() => [
   ('Home', (s) => const HomeScreen()),
   ('Shelf', (s) => const ShelfScreen()),
+  ('Quotes', (s) => const QuotesScreen()),
   ('Analytics', (s) => const AnalyticsScreen()),
   ('Profile', (s) => const ProfileScreen()),
   ('Settings', (s) => const SettingsScreen()),
   ('Reading history', (s) => const ReadingHistoryScreen()),
+  (
+    'Active reading session',
+    (s) => ReadingSessionScreen(bookId: s.allBooks.first.id),
+  ),
   ('Goals', (s) => const GoalsScreen()),
   ('Book detail', (s) => BookDetailScreen(book: s.allBooks.first)),
   ('Search sheet', (s) => const SearchSheet()),
@@ -159,6 +166,9 @@ void main() {
             FlutterError.onError = overflows.add;
 
             final state = await _populated();
+            if (name == 'Active reading session') {
+              await state.startReadingSession(state.allBooks.first.id);
+            }
             await tester.pumpWidget(_wrap(state, build(state)));
             await tester.pumpAndSettle();
 

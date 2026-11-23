@@ -20,11 +20,13 @@ import '../local/book_row_mapper.dart';
 /// * **v1** — profile, books, shelf entries, settings.
 /// * **v2** — the same shape, exported by the pre-analytics build.
 /// * **v3** — adds reading sessions, goals, notes, bookmarks, quotes and
-///   reviews: everything this app persists.
+///   reviews: everything this app persisted at the time.
+/// * **v4** — adds quote favorites and personal quotes.
+/// * **v5** — adds book acquisition details.
 ///
-/// All three are accepted on import. A v1 or v2 file imports as a library with
-/// no reading history, goals or per-book content — which is exactly what it
-/// contains — rather than being rejected. Exporting always writes v3, so a
+/// Versions 1–5 are accepted on import. A v1 or v2 file imports as a library
+/// with no reading history, goals or per-book content — which is exactly what
+/// it contains — rather than being rejected. Exporting always writes v5, so a
 /// reader who exports now and imports on an older build keeps their library,
 /// their shelf and their settings, and loses only the newer sections (which
 /// that build cannot represent). **No user data is silently discarded on the
@@ -45,10 +47,10 @@ class ShelfTransferService {
   ShelfTransferService(this._db);
 
   /// The version this build writes.
-  static const int currentVersion = 3;
+  static const int currentVersion = 5;
 
   /// Every version this build can read.
-  static const List<int> supportedVersions = [1, 2, 3];
+  static const List<int> supportedVersions = [1, 2, 3, 4, 5];
 
   final Database _db;
 
@@ -115,6 +117,10 @@ class ShelfTransferService {
               'retailPrice': b.retailPrice,
               'retailPriceCurrency': b.retailPriceCurrency,
               'buyLink': b.buyLink,
+              'source': b.source,
+              'price': b.price,
+              'currency': b.currency,
+              'acquiredDate': b.acquiredDate?.toIso8601String(),
             },
           )
           .toList(),
@@ -163,6 +169,18 @@ class ShelfTransferService {
             },
           )
           .toList(),
+      'personalQuotes': _db
+          .select('SELECT * FROM personal_quotes ORDER BY created_at, id')
+          .map(
+            (e) => {
+              'id': e['id'],
+              'text': e['text'],
+              'isFavorite': (e['is_favorite'] as int) != 0,
+              'createdAt': e['created_at'],
+              'updatedAt': e['updated_at'],
+            },
+          )
+          .toList(),
       'bookmarks': _db
           .select('SELECT * FROM bookmarks ORDER BY book_id, page')
           .map(
@@ -185,6 +203,7 @@ class ShelfTransferService {
               'page': e['page'],
               'createdAt': e['created_at'],
               'updatedAt': e['updated_at'],
+              'isFavorite': (e['is_favorite'] as int) != 0,
             },
           )
           .toList(),
@@ -217,7 +236,10 @@ class ShelfTransferService {
       throw const ShelfImportException('invalidJson', 'Not valid JSON.');
     }
     if (decoded is! Map) {
-      throw const ShelfImportException('invalidJson', 'Backup must be a JSON object.');
+      throw const ShelfImportException(
+        'invalidJson',
+        'Backup must be a JSON object.',
+      );
     }
     final map = decoded.cast<String, Object?>();
 
@@ -264,6 +286,7 @@ class ShelfTransferService {
       notes: _parseNotes(map['notes'], knownBookIds),
       bookmarks: _parseBookmarks(map['bookmarks'], knownBookIds),
       quotes: _parseQuotes(map['quotes'], knownBookIds),
+      personalQuotes: _parsePersonalQuotes(map['personalQuotes']),
       reviews: _parseReviews(map['reviews'], knownBookIds),
     );
   }
@@ -282,6 +305,7 @@ class ShelfTransferService {
       _db.execute('DELETE FROM book_notes');
       _db.execute('DELETE FROM bookmarks');
       _db.execute('DELETE FROM book_quotes');
+      _db.execute('DELETE FROM personal_quotes');
       _db.execute('DELETE FROM book_reviews');
       _db.execute('DELETE FROM shelf_entries');
       _db.execute('DELETE FROM books');
@@ -295,18 +319,13 @@ class ShelfTransferService {
         _db.execute('DELETE FROM profiles');
         _db.execute(
           'INSERT INTO profiles (id, name, avatar_url, member_since) VALUES (?, ?, ?, ?)',
-          [
-            profile.id,
-            profile.name,
-            profile.avatarUrl,
-            profile.memberSince,
-          ],
+          [profile.id, profile.name, profile.avatarUrl, profile.memberSince],
         );
       }
       for (final book in data.books) {
         _db.execute(
           'INSERT INTO books ($bookInsertColumns) '
-          'VALUES (${List.filled(20, '?').join(', ')})',
+          'VALUES (${List.filled(bookInsertValues(book).length, '?').join(', ')})',
           bookInsertValues(book),
         );
       }
@@ -378,13 +397,28 @@ class ShelfTransferService {
       for (final quote in data.quotes) {
         _db.execute(
           'INSERT INTO book_quotes '
-          '(id, book_id, text, page, created_at, updated_at) '
-          'VALUES (?, ?, ?, ?, ?, ?)',
+          '(id, book_id, text, page, is_favorite, created_at, updated_at) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?)',
           [
             quote.id,
             quote.bookId,
             quote.text,
             quote.page,
+            quote.isFavorite ? 1 : 0,
+            quote.createdAt.toUtc().toIso8601String(),
+            quote.updatedAt.toUtc().toIso8601String(),
+          ],
+        );
+      }
+      for (final quote in data.personalQuotes) {
+        _db.execute(
+          'INSERT INTO personal_quotes '
+          '(id, text, is_favorite, created_at, updated_at) '
+          'VALUES (?, ?, ?, ?, ?)',
+          [
+            quote.id,
+            quote.text,
+            quote.isFavorite ? 1 : 0,
             quote.createdAt.toUtc().toIso8601String(),
             quote.updatedAt.toUtc().toIso8601String(),
           ],
@@ -479,6 +513,15 @@ class ShelfTransferService {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  bool _optionalBool(Map<String, Object?> m, String key) {
+    final value = m[key];
+    if (value == null) return false;
+    if (value is! bool) {
+      throw ShelfImportException('invalidField', '$key must be a boolean.');
+    }
+    return value;
+  }
+
   /// Verifies a `bookId` reference against the books the file actually
   /// contains.
   String _resolveBook(Map<String, Object?> m, Set<String> knownBookIds) {
@@ -555,12 +598,18 @@ class ShelfTransferService {
       final author = _required(m, 'author');
       final coverUrl = m['coverUrl'];
       if (coverUrl is! String) {
-        throw const ShelfImportException('invalidField', 'coverUrl is required.');
+        throw const ShelfImportException(
+          'invalidField',
+          'coverUrl is required.',
+        );
       }
       final synopsis = _optionalString(m, 'synopsis');
       final genres = m['genres'];
       if (genres is! List || genres.any((g) => g is! String)) {
-        throw const ShelfImportException('invalidField', 'genres must be a string list.');
+        throw const ShelfImportException(
+          'invalidField',
+          'genres must be a string list.',
+        );
       }
       final totalPages = m['totalPages'];
       if (totalPages != null && (totalPages is! int || totalPages < 0)) {
@@ -570,15 +619,37 @@ class ShelfTransferService {
         );
       }
       if (!seen.add(id)) {
-        throw const ShelfImportException('duplicateData', 'Duplicate book id in backup.');
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate book id in backup.',
+        );
       }
       double? price(String key) {
         final v = m[key];
         if (v == null) return null;
-        if (v is! num) {
-          throw ShelfImportException('invalidField', '$key must be a number.');
+        if (v is! num || !v.isFinite || v < 0) {
+          throw ShelfImportException(
+            'invalidField',
+            '$key must be a finite non-negative number.',
+          );
         }
         return v.toDouble();
+      }
+
+      final acquiredDateValue = m['acquiredDate'];
+      final acquiredDate = _parseDate(acquiredDateValue);
+      if (acquiredDateValue != null && acquiredDate == null) {
+        throw const ShelfImportException(
+          'invalidField',
+          'acquiredDate must be a valid date or null.',
+        );
+      }
+      final currency = _optionalString(m, 'currency') ?? 'USD';
+      if (currency.trim().isEmpty) {
+        throw const ShelfImportException(
+          'invalidField',
+          'currency must not be empty.',
+        );
       }
 
       books.add(
@@ -603,6 +674,10 @@ class ShelfTransferService {
           retailPrice: price('retailPrice'),
           retailPriceCurrency: _optionalString(m, 'retailPriceCurrency'),
           buyLink: _optionalString(m, 'buyLink'),
+          source: _optionalString(m, 'source') ?? 'Bought',
+          price: price('price'),
+          currency: currency,
+          acquiredDate: acquiredDate,
         ),
       );
     }
@@ -619,7 +694,10 @@ class ShelfTransferService {
       final bookId = _required(m, 'bookId');
       final status = _required(m, 'status');
       if (!ReadingStatus.values.any((s) => s.name == status)) {
-        throw const ShelfImportException('invalidEnum', 'Unknown reading status.');
+        throw const ShelfImportException(
+          'invalidEnum',
+          'Unknown reading status.',
+        );
       }
       final currentPage = _requiredInt(m, 'currentPage');
       final book = byId[bookId];
@@ -636,7 +714,10 @@ class ShelfTransferService {
         );
       }
       if (!seen.add(bookId)) {
-        throw const ShelfImportException('duplicateData', 'Duplicate shelf entry.');
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate shelf entry.',
+        );
       }
       // Apply the ShelfBook invariants as the final normalization step.
       final entry = ShelfBook(
@@ -661,7 +742,10 @@ class ShelfTransferService {
       );
     }
     if (appearance is! String || appearance.isEmpty) {
-      throw const ShelfImportException('invalidField', 'appearance is required.');
+      throw const ShelfImportException(
+        'invalidField',
+        'appearance is required.',
+      );
     }
     return (goal, appearance);
   }
@@ -685,7 +769,10 @@ class ShelfTransferService {
       final startPage = _requiredInt(m, 'startPage');
       final endPage = _requiredInt(m, 'endPage');
       if (!seen.add(id)) {
-        throw const ShelfImportException('duplicateData', 'Duplicate session id.');
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate session id.',
+        );
       }
       // The domain constructor enforces end > start and endPage >= startPage,
       // so an impossible session is rejected here rather than written.
@@ -721,7 +808,10 @@ class ShelfTransferService {
       final typeKey = _required(m, 'type');
       final type = ReadingGoalType.fromStorageKey(typeKey);
       if (type == null) {
-        throw const ShelfImportException('invalidEnum', 'Unknown reading goal type.');
+        throw const ShelfImportException(
+          'invalidEnum',
+          'Unknown reading goal type.',
+        );
       }
       final target = _requiredInt(m, 'target');
       final year = _requiredInt(m, 'year');
@@ -795,6 +885,41 @@ class ShelfTransferService {
     return notes;
   }
 
+  List<PersonalQuote> _parsePersonalQuotes(Object? value) {
+    final items = _asList(value, 'personalQuotes');
+    final quotes = <PersonalQuote>[];
+    final seen = <String>{};
+    for (final item in items) {
+      final m = _asMap(item, 'personal quote');
+      final id = _required(m, 'id');
+      final text = _required(m, 'text');
+      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      if (!seen.add(id)) {
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate personal quote id.',
+        );
+      }
+      try {
+        quotes.add(
+          PersonalQuote(
+            id: id,
+            text: text,
+            isFavorite: _optionalBool(m, 'isFavorite'),
+            createdAt: created.toUtc(),
+            updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
+          ),
+        );
+      } on ArgumentError {
+        throw const ShelfImportException(
+          'invalidField',
+          'A personal quote in the backup is not valid.',
+        );
+      }
+    }
+    return quotes;
+  }
+
   List<Bookmark> _parseBookmarks(Object? value, Set<String> knownBookIds) {
     final items = _asList(value, 'bookmarks');
     final bookmarks = <Bookmark>[];
@@ -807,7 +932,10 @@ class ShelfTransferService {
       final page = _requiredInt(m, 'page');
       final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
-        throw const ShelfImportException('duplicateData', 'Duplicate bookmark id.');
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate bookmark id.',
+        );
       }
       final bookmark = Bookmark(
         id: id,
@@ -841,7 +969,10 @@ class ShelfTransferService {
       final page = _optionalPage(m);
       final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
-        throw const ShelfImportException('duplicateData', 'Duplicate quote id.');
+        throw const ShelfImportException(
+          'duplicateData',
+          'Duplicate quote id.',
+        );
       }
       try {
         quotes.add(
@@ -850,6 +981,7 @@ class ShelfTransferService {
             bookId: bookId,
             text: text,
             page: page,
+            isFavorite: _optionalBool(m, 'isFavorite'),
             createdAt: created.toUtc(),
             updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
           ),

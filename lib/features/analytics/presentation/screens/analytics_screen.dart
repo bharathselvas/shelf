@@ -1,35 +1,29 @@
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:screenshot/screenshot.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
-import '../../../../domain/models/book.dart';
-import '../../../../domain/models/reading_activity.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../../../../domain/models/shelf_book.dart';
-import '../../../../domain/services/reading_analytics_builder.dart';
-import '../../../book/presentation/screens/book_detail_screen.dart';
-import '../../../session/presentation/session_display.dart';
-import '../../../shared/presentation/widgets/load_failure.dart';
+import '../../../../domain/services/analytics_selector.dart';
+import '../../../../domain/services/book_source_selector.dart';
+import '../../../session/presentation/screens/reading_history_screen.dart';
+import '../../../session/presentation/screens/reading_session_screen.dart';
+import '../../../shelf/presentation/screens/shelf_screen.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
+import '../../../profile/presentation/screens/profile_screen.dart';
 import '../widgets/genre_donut_chart.dart';
-import '../widgets/monthly_activity_heatmap.dart';
-import '../widgets/monthly_bars.dart';
-import '../widgets/pace_chart.dart';
-import '../widgets/selected_day_detail.dart';
 
-/// Analytics over the reader's actual reading.
-///
-/// **Every number here comes from persisted reading sessions and the shelf.**
-/// Nothing is sampled, hardcoded or estimated: switching the period genuinely
-/// re-derives the whole screen, and when a period has no reading activity the
-/// screen says so and shows zeros rather than filling the space.
-///
-/// Layout, spacing and type follow the existing Figma-inspired design — this
-/// screen keeps its shape and loses its sample content.
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
 
@@ -38,1441 +32,755 @@ class AnalyticsScreen extends StatefulWidget {
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
-  AnalyticsPeriod _period = AnalyticsPeriod.month;
-
-  /// The month the calendar shows. Starts on the current month.
-  DateTime? _calendarMonth;
-
-  /// The day the reader tapped, and that day's sessions.
-  DateTime? _selectedDay;
-  List<ReadingSession> _selectedDaySessions = const [];
-
-  /// Bumped on every load so the [FutureBuilder] rebuilds even when a mock
-  /// repository answers synchronously.
-  int _revision = 0;
-
-  /// The page's scroll position, kept across a reload.
-  ///
-  /// Paging the heatmap to another month reloads the screen, and without this
-  /// the reader was thrown back to the top of the page — so every month change
-  /// cost a scroll down to the heatmap again. The offset is restored after the
-  /// new content is laid out, clamped to what the new month can scroll to.
-  final ScrollController _scrollController = ScrollController();
-
-  /// Where the page was when the last reload started.
-  double _pendingScrollOffset = 0;
-
-  /// Whether a reload is waiting to restore the scroll position.
-  bool _restoreScroll = false;
+  AnalyticsPeriodView _period = AnalyticsPeriodView.month;
+  int _offset = 0;
+  final ScrollController _scroll = ScrollController();
+  final ScreenshotController _shareCapture = ScreenshotController();
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  late Future<_AnalyticsView> _view;
+  Future<List<ReadingSession>> _sessions(ShelfState shelf) =>
+      shelf.allSessions();
 
-  @override
-  void initState() {
-    super.initState();
-    _view = _load();
-  }
-
-  Future<_AnalyticsView> _load() async {
-    final shelf = ShelfScope.read(context);
-    final analytics = await shelf.analytics(_period);
-    final sessions = await shelf.allSessions();
-    // The calendar is its own navigation surface: the reader can page to any
-    // month, including ones outside the selected analytics period. Reading its
-    // days straight from storage (one grouped scan for that month) is what
-    // stops a real month from rendering as an empty one just because "This
-    // Week" happens to be selected.
-    final month = _calendarMonth ?? shelf.nowLocal;
-    final calendarDays = await shelf.dailyActivity(
-      from: DateTime(month.year, month.month),
-      to: DateTime(month.year, month.month + 1, 0),
-    );
-    return _AnalyticsView(
-      analytics: analytics,
-      allSessions: sessions,
-      calendarMonth: DateTime(month.year, month.month),
-      calendarActivity: calendarDays,
-      library: shelf.allBooks,
-      nowLocal: shelf.nowLocal,
-      revision: shelf.revision,
-    );
-  }
-
-  void _reload() {
-    if (_scrollController.hasClients) {
-      _pendingScrollOffset = _scrollController.offset;
-    }
+  void _selectPeriod(AnalyticsPeriodView period) {
+    HapticFeedback.selectionClick();
     setState(() {
-      _revision++;
-      _view = _load();
-      _selectedDaySessions = const [];
-      _restoreScroll = true;
+      _period = period;
+      _offset = 0;
     });
   }
 
-  /// Refetch after the current frame, guarding against scheduling more than one
-  /// reload per frame.
-  bool _reloadScheduled = false;
-  void _scheduleReload() {
-    if (_reloadScheduled) return;
-    _reloadScheduled = true;
+  void _movePeriod(int delta) {
+    if (_period == AnalyticsPeriodView.allTime) return;
+    HapticFeedback.selectionClick();
+    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+    setState(() => _offset += delta);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _reloadScheduled = false;
-      if (mounted) _reload();
+      if (_scroll.hasClients) {
+        final max = _scroll.position.maxScrollExtent;
+        _scroll.jumpTo(offset.clamp(0.0, max));
+      }
     });
+  }
+
+  Future<void> _startReading(ShelfState shelf) async {
+    final active = shelf.activeSession;
+    var book = active == null
+        ? shelf.currentlyReading ??
+              (shelf.wantToReadBooks.isEmpty
+                  ? null
+                  : shelf.wantToReadBooks.first)
+        : shelf.bookById(active.bookId);
+    if (book == null) {
+      await Navigator.of(context)
+          .push<void>(MaterialPageRoute(builder: (_) => const ShelfScreen()));
+      return;
+    }
+    if (active == null) {
+      await shelf.startReadingSession(book.id);
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ReadingSessionScreen(bookId: book.id)),
+    );
+  }
+
+  Future<void> _exportCsv(ShelfState shelf) async {
+    final sessions = await shelf.allSessions();
+    final books = {for (final book in shelf.allBooks) book.id: book};
+    final lines = <String>[
+      'type,id,date,book,title,start_page,end_page,pages,duration_minutes,source,price,currency',
+    ];
+    for (final session in sessions) {
+      final book = books[session.bookId];
+      lines.add(
+        [
+          'session',
+          _csv(session.id),
+          _csv(session.startedAt.toUtc().toIso8601String()),
+          _csv(session.bookId),
+          _csv(book?.title ?? ''),
+          session.startPage,
+          session.endPage,
+          session.pagesRead,
+          session.duration.inMinutes,
+          '',
+          '',
+          '',
+        ].join(','),
+      );
+    }
+    for (final entry in shelf.allBooks) {
+      if (entry.book.price == null) continue;
+      lines.add(
+        [
+          'spending',
+          _csv(entry.id),
+          _csv(entry.book.acquiredDate?.toUtc().toIso8601String() ?? ''),
+          _csv(entry.id),
+          _csv(entry.title),
+          '',
+          '',
+          '',
+          '',
+          _csv(entry.book.source),
+          entry.book.price,
+          _csv(entry.book.currency),
+        ].join(','),
+      );
+    }
+    final csv = '${lines.join('\n')}\n';
+    await FilePicker.platform.saveFile(
+      dialogTitle: 'Export Shelf analytics',
+      fileName:
+          'shelf-analytics-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
+      type: FileType.custom,
+      allowedExtensions: const ['csv'],
+      bytes: Uint8List.fromList(csv.codeUnits),
+    );
+  }
+
+  String _csv(Object? value) {
+    final text = value?.toString() ?? '';
+    if (!text.contains(',') && !text.contains('"') && !text.contains('\n')) {
+      return text;
+    }
+    return '"${text.replaceAll('"', '""')}"';
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    // `of` (not `read`) so this screen rebuilds whenever the shelf changes, and
-    // can then re-derive its figures: adding or editing a session has to move
-    // the numbers here, not only when the reader pulls to refresh.
     final shelf = ShelfScope.of(context);
-    final revision = shelf.revision;
-
+    final c = context.c;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: FutureBuilder<_AnalyticsView>(
-          key: ValueKey('$_revision-$_period'),
-          future: _view,
+        child: FutureBuilder<List<ReadingSession>>(
+          future: _sessions(shelf),
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
             }
-            if (snapshot.hasError || snapshot.data == null) {
-              return LoadFailure(
-                message: 'Your analytics could not be loaded.',
-                onRetry: _reload,
+            if (snapshot.hasError) {
+              return Center(
+                child: Text(
+                  'Your analytics could not be loaded.',
+                  style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
+                ),
               );
             }
-            final view = snapshot.data!;
-            if (_restoreScroll) {
-              _restoreScroll = false;
-              final target = _pendingScrollOffset;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || !_scrollController.hasClients) return;
-                final max = _scrollController.position.maxScrollExtent;
-                _scrollController.jumpTo(target.clamp(0.0, max));
-              });
-            }
-            if (view.revision != revision) {
-              // The library moved on while this load was in flight. Schedule a
-              // refetch for the next frame: calling setState during build would
-              // throw, and showing stale totals would be worse than a beat of
-              // loading.
-              _scheduleReload();
-              return const Center(child: CircularProgressIndicator());
-            }
-            return RefreshIndicator(
-              onRefresh: () async => _reload(),
-              child: _body(context, c, view),
+            final sessions = snapshot.data ?? const [];
+            final snapshotData = AnalyticsSelector.compute(
+              sessions: sessions,
+              library: shelf.allBooks,
+              period: _period,
+              now: shelf.nowLocal,
+              offset: _offset,
             );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _body(BuildContext context, ShelfColors c, _AnalyticsView view) {
-    final analytics = view.analytics;
-    final summary = analytics.summary;
-    final booksById = ReadingAnalyticsBuilder.booksById(view.library);
-
-    return SingleChildScrollView(
-      controller: _scrollController,
-      child: ShelfContentFrame(
-        maxWidth: 880,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenPadding,
-            AppSpacing.lg,
-            AppSpacing.screenPadding,
-            AppSpacing.xxxl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Analytics',
-                style: AppTextStyles.headlineLarge.copyWith(
-                  fontSize: 32,
-                  height: 39 / 32,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 14),
-              _Segmented(
-                period: _period,
-                onSelect: (period) => setState(() {
-                  _period = period;
-                  _revision++;
-                  _view = _load();
-                  _selectedDaySessions = const [];
-                }),
-              ),
-              const SizedBox(height: 24),
-
-              if (!analytics.hasActivity) ...[
-                _NoActivity(
-                  period: _period,
-                  shelfIsEmpty: view.library.isEmpty,
-                ),
-                // The calendar stays available even with nothing in the selected
-                // period. It is a month navigator in its own right: a reader who
-                // picked "This Month" before their first session this month must
-                // still be able to page back and see a month they did read in,
-                // rather than being locked on an empty screen.
-                if (view.allSessions.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  _ActivityCard(
-                    activity: view.calendarActivity,
-                    month: view.calendarMonth,
-                    nowLocal: view.nowLocal,
-                    selectedDay: _selectedDay,
-                    selectedSessions: _selectedDaySessions,
-                    bookTitles: {
-                      for (final entry in booksById.entries)
-                        entry.key: entry.value.title,
-                    },
-                    onMonthChanged: _goToMonth,
-                    onDayTap: (day) => _selectDay(day, view.allSessions),
-                  ),
-                ],
-              ] else ...[
-                _OverallCard(
-                  summary: summary,
-                  booksFinished: analytics.booksFinished,
-                ),
-                const SizedBox(height: 24),
-                _PaceCard(
-                  analytics: analytics,
-                  period: _period,
-                  days: analytics.daily.length,
-                ),
-                const SizedBox(height: 24),
-                _ActivityCard(
-                  activity: view.calendarActivity,
-                  month: view.calendarMonth,
-                  nowLocal: view.nowLocal,
-                  selectedDay: _selectedDay,
-                  selectedSessions: _selectedDaySessions,
-                  bookTitles: {
-                    for (final entry in booksById.entries)
-                      entry.key: entry.value.title,
-                  },
-                  onMonthChanged: _goToMonth,
-                  onDayTap: (day) => _selectDay(day, view.allSessions),
-                ),
-                const SizedBox(height: 24),
-                _MonthlyCard(monthly: analytics.monthly),
-                const SizedBox(height: 24),
-                _PerBookCard(
-                  analytics: analytics,
-                  booksById: booksById,
-                  onOpenBook: (id) => _openBook(context, id),
-                ),
-                const SizedBox(height: 24),
-                if (view.library.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MiniStat(
-                          label: 'AVG / SESSION',
-                          value: summary.sessionCount == 0
-                              ? '—'
-                              : '${summary.averageSessionDuration.inMinutes} min',
-                        ),
+            return CustomScrollView(
+              controller: _scroll,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: ShelfContentFrame(
+                    maxWidth: 880,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenPadding,
+                        AppSpacing.lg,
+                        AppSpacing.screenPadding,
+                        AppSpacing.xxxl,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _MiniStat(
-                          label: 'AVG / ACTIVE DAY',
-                          value: summary.activeDays == 0
-                              ? '—'
-                              : '${summary.averagePagesPerActiveDay.round()} pages',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  // These two cards sit side by side while there is room for both
-                  // to be readable, and stack when there is not.
-                  //
-                  // Forced into two equal columns on a narrow phone, each card
-                  // was left with about 124dp of content, and the "Short (<250p)"
-                  // rows simply did not fit — the label and the count overflowed
-                  // the card. A squeezed chart is worse than a stacked one.
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 12.0;
-
-                      /// The narrowest a card can be and still show its own
-                      /// content without overflowing.
-                      const minCardWidth = 190.0;
-
-                      if (constraints.maxWidth >= minCardWidth * 2 + gap) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: _GenreCard(
-                                genres: _genreCounts(view.library),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Analytics',
+                                  style: AppTextStyles.editorialTitle.copyWith(
+                                    color: c.ink,
+                                    fontSize: 32,
+                                  ),
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: 'Analytics menu',
+                                icon: Icon(
+                                  Icons.more_horiz,
+                                  color: c.inkSecondary,
+                                ),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'export',
+                                    child: Text('Export data'),
+                                  ),
+                                ],
+                                onSelected: (_) => _exportCsv(shelf),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          _PeriodSelector(
+                            period: _period,
+                            offset: _offset,
+                            onSelect: _selectPeriod,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          _RangeRow(
+                            snapshot: snapshotData,
+                            onPrevious: () => _movePeriod(-1),
+                            onNext: () => _movePeriod(1),
+                            canNext: _offset < 0,
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          if (snapshotData.sessions.isEmpty)
+                            _AnalyticsEmptyState(
+                              shelf: shelf,
+                              snapshot: snapshotData,
+                              allSessions: sessions,
+                              onStart: () => _startReading(shelf),
+                              onAddPast: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const ReadingHistoryScreen(),
+                                ),
+                              ),
+                              onJumpToLast: (session) => setState(() {
+                                final local = session.startedAt.toLocal();
+                                if (_period == AnalyticsPeriodView.month) {
+                                  _offset =
+                                      (local.year - shelf.nowLocal.year) * 12 +
+                                      local.month -
+                                      shelf.nowLocal.month;
+                                } else if (_period ==
+                                    AnalyticsPeriodView.year) {
+                                  _offset = local.year - shelf.nowLocal.year;
+                                }
+                              }),
+                            )
+                          else ...[
+                            Screenshot(
+                              controller: _shareCapture,
+                              child: _ShareRecapCard(
+                                snapshot: snapshotData,
+                                library: shelf.allBooks,
                               ),
                             ),
-                            const SizedBox(width: gap),
-                            Expanded(child: _LengthCard(library: view.library)),
+                            const SizedBox(height: AppSpacing.md),
+                            _HeroSummary(
+                              snapshot: snapshotData,
+                              library: shelf.allBooks,
+                              onShare: () => _shareRecap(),
+                            ),
+                            const SizedBox(height: AppSpacing.xl),
+                            _ReadingCharts(
+                              snapshot: snapshotData,
+                              library: shelf.allBooks,
+                            ),
+                            const SizedBox(height: AppSpacing.xl),
+                            _HabitsCard(snapshot: snapshotData),
+                            const SizedBox(height: AppSpacing.xl),
+                            _GoalAndBooksCard(
+                              snapshot: snapshotData,
+                              library: shelf.allBooks,
+                              now: shelf.nowLocal,
+                            ),
+                            const SizedBox(height: AppSpacing.xl),
+                            _SpendingSection(
+                              library: shelf.allBooks,
+                              snapshot: snapshotData,
+                              onSourceSelected: (source) =>
+                                  Navigator.of(context).push<void>(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ShelfScreen(sourceFilter: source),
+                                    ),
+                                  ),
+                            ),
+                            const SizedBox(height: AppSpacing.xl),
+                            _InsightsCard(snapshot: snapshotData),
                           ],
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _GenreCard(genres: _genreCounts(view.library)),
-                          const SizedBox(height: 16),
-                          _LengthCard(library: view.library),
                         ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                ],
-                _RecordsCard(analytics: analytics, library: view.library),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Moves the activity heatmap to [month] and refetches that month's days.
-  ///
-  /// Assigns the month *before* scheduling the reload, so the in-flight load
-  /// reads the new target rather than the old one.
-  ///
-  /// The month is clamped to the current one. There is no reading recorded in
-  /// the future, so paging forward past it would only ever show an empty grid
-  /// — and the forward control is disabled there anyway, which is a
-  /// convenience, not the guarantee. This is the guarantee.
-  void _goToMonth(DateTime month) {
-    final shelf = ShelfScope.read(context);
-    final now = shelf.nowLocal;
-    final current = DateTime(now.year, now.month);
-    var target = DateTime(month.year, month.month);
-    if (target.isAfter(current)) target = current;
-
-    setState(() {
-      _calendarMonth = target;
-      _selectedDay = null;
-      _selectedDaySessions = const [];
-    });
-    _reload();
-  }
-
-  /// Real genre counts across the shelf. Empty state handled by the card.
-  Map<String, int> _genreCounts(List<ShelfBook> library) {
-    final counts = <String, int>{};
-    for (final entry in library) {
-      for (final genre in entry.genres) {
-        counts[genre] = (counts[genre] ?? 0) + 1;
-      }
-    }
-    final sorted = counts.entries.toList()
-      ..sort((a, b) {
-        final byCount = b.value.compareTo(a.value);
-        return byCount != 0 ? byCount : a.key.compareTo(b.key);
-      });
-    return {for (final e in sorted) e.key: e.value};
-  }
-
-  void _selectDay(DateTime day, List<ReadingSession> allSessions) {
-    final key = localDayKey(day);
-    final matching =
-        allSessions
-            .where((s) => localDayKey(localDayOfInstant(s.startedAt)) == key)
-            .toList()
-          ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
-    setState(() {
-      _selectedDay = day;
-      _selectedDaySessions = matching;
-    });
-  }
-
-  void _openBook(BuildContext context, String bookId) {
-    final shelf = ShelfScope.read(context);
-    final entry = shelf.bookById(bookId);
-    if (entry == null) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => BookDetailScreen(book: entry)),
-    );
-  }
-}
-
-/// One loaded analytics render.
-class _AnalyticsView {
-  final ReadingAnalytics analytics;
-  final List<ReadingSession> allSessions;
-  final List<ShelfBook> library;
-  final DateTime nowLocal;
-
-  /// The month the calendar is showing, and its real per-day activity.
-  ///
-  /// Loaded independently of the selected period: the calendar pages to any
-  /// month the reader asks for, and it must show that month's reading whether or
-  /// not it falls inside the analytics window.
-  final DateTime calendarMonth;
-  final List<DailyReadingActivity> calendarActivity;
-
-  /// The [ShelfState.revision] this snapshot was derived from.
-  final int revision;
-
-  const _AnalyticsView({
-    required this.analytics,
-    required this.allSessions,
-    required this.library,
-    required this.nowLocal,
-    required this.calendarMonth,
-    required this.calendarActivity,
-    required this.revision,
-  });
-}
-
-/// Period selector. Switching re-derives every figure below it.
-class _Segmented extends StatelessWidget {
-  final AnalyticsPeriod period;
-  final ValueChanged<AnalyticsPeriod> onSelect;
-
-  const _Segmented({required this.period, required this.onSelect});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: c.cardMuted,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      // Five equal segments only work while their labels fit. At 200% text
-      // scale each segment got a fifth of the width, which was narrower than
-      // the word "Month", so Flutter broke it mid-word ("This Mont h") and the
-      // selected pill's text spilled out of its own background.
-      //
-      // So the widths are measured rather than assumed: while the labels fit,
-      // the segments share the row exactly as before; when they do not, they
-      // reflow onto a second row at their natural width instead of being
-      // squeezed and broken.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Measured with the *selected* weight. The selected segment is
-          // rendered in w600, which is wider than the w500 the other segments
-          // use, so measuring in w500 left the selected label a hair too wide
-          // for its own box and it ellipsized to "This Mo...".
-          final style = AppTextStyles.bodySmall.copyWith(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: c.inkSecondary,
-          );
-          // How wide the five labels are together, measured at the current
-          // text scale. This decides one row against several; the segments
-          // themselves are sized by their own content.
-          final natural = AnalyticsPeriod.values.fold<double>(
-            0,
-            (sum, option) => sum + _labelWidth(context, option.label, style),
-          );
-          final fits = constraints.maxWidth >= natural;
-
-          Widget segment(AnalyticsPeriod option) {
-            final selected = option == period;
-            return Semantics(
-              button: true,
-              selected: selected,
-              child: InkWell(
-                onTap: () => onSelect(option),
-                borderRadius: BorderRadius.circular(9),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? c.card : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                    // A shadow was the selected pill's only elevation cue,
-                    // and a 4%-black shadow is invisible on the dark
-                    // cardMuted/card pair — so the selection silently lost
-                    // its shape in dark mode. The border carries the same
-                    // information in both themes and never disappears.
-                    border: selected ? Border.all(color: c.border) : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    option.label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: style.copyWith(
-                      color: selected ? c.ink : c.inkSecondary,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          }
-
-          if (fits) {
-            return Row(
-              children: [
-                for (final option in AnalyticsPeriod.values)
-                  Expanded(child: segment(option)),
-              ],
-            );
-          }
-
-          return Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              for (final option in AnalyticsPeriod.values)
-                // `IntrinsicWidth` rather than a measured width.
-                //
-                // Two problems needed solving here. A `Container` with an
-                // alignment expands to fill whatever width it is offered, so
-                // unconstrained in a `Wrap` every segment went full width and
-                // each label ended up alone on its own line. Sizing the
-                // segment from a `TextPainter` measurement fixed that, but the
-                // measurement is only as good as the font metrics: the
-                // selected segment carries a border, and the difference
-                // between a measured width and the real one was enough to
-                // ellipsize the label to "This Mon...".
-                //
-                // `IntrinsicWidth` asks the segment for the width it actually
-                // needs, so the label always gets exactly enough room.
-                IntrinsicWidth(child: segment(option)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  /// Natural width of [text] in [style] at the reader's current text scale.
-  double _labelWidth(BuildContext context, String text, TextStyle style) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    // Plus the segment's own horizontal padding, and a little slack: a
-    // rounding difference between TextPainter and the laid-out Text must not
-    // be able to clip a label. The selected segment also carries a 1px border
-    // on each side.
-    return painter.width + 24 + 4;
-  }
-}
-
-/// Overall totals for the selected period.
-class _OverallCard extends StatelessWidget {
-  final ReadingSummary summary;
-  final int booksFinished;
-
-  const _OverallCard({required this.summary, required this.booksFinished});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final stats = <(String, String)>[
-      ('PAGES READ', '${summary.pagesRead}'),
-      ('READING TIME', _duration(summary.readingDuration.inMinutes)),
-      ('SESSIONS', '${summary.sessionCount}'),
-      ('BOOKS FINISHED', '$booksFinished'),
-    ];
-
-    return _Card(
-      key: const ValueKey('analytics-overview'),
-      children: [
-        Text(
-          'OVERVIEW',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        // Reflow instead of shrink.
-        //
-        // This row used to be a single `Row` of four `Expanded` columns whose
-        // value and label were each wrapped in `FittedBox(scaleDown)`. That
-        // silenced every overflow, but at 200% text scale it also squeezed the
-        // text back down to fit — silently cancelling the accessibility setting
-        // the reader had just turned on. Reflowing onto a second row keeps the
-        // text at the size it was asked to be.
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const dividerWidth = 1.0;
-            const spacing = AppSpacing.lg;
-            const columnGap = dividerWidth + spacing;
-
-            // Measure the widest stat at the reader's current text scale rather
-            // than assuming a column width. A fixed guess cannot know how wide
-            // "BOOKS FINISHED" is at 200%, and guessing wrong means the label
-            // wraps mid-phrase.
-            final needed = stats.fold<double>(0, (widest, s) {
-              return math.max(
-                widest,
-                math.max(
-                  _textWidth(context, s.$2, AppTextStyles.headlineMedium),
-                  _textWidth(context, s.$1, AppTextStyles.labelSmall),
-                ),
-              );
-            });
-
-            // How many columns of that width actually fit.
-            //
-            // Only 4, 2 and 1 are candidates, because a count that divides the
-            // four stats evenly avoids a ragged final row. Three-across leaves
-            // one stat orphaned below the others, which reads as a mistake
-            // rather than a layout.
-            bool fits(int n) =>
-                n <= 1 ||
-                constraints.maxWidth >= needed * n + columnGap * (n - 1);
-            final columns = fits(4) ? 4 : (fits(2) ? 2 : 1);
-
-            final columnWidth =
-                (constraints.maxWidth - columnGap * (columns - 1)) / columns;
-
-            // Chunked into explicit rows so a divider never leads a wrapped row.
-            final rows = <List<(String, String)>>[
-              for (var i = 0; i < stats.length; i += columns)
-                stats.sublist(i, (i + columns).clamp(0, stats.length)),
-            ];
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var r = 0; r < rows.length; r++) ...[
-                  if (r > 0) const SizedBox(height: AppSpacing.md),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var i = 0; i < rows[r].length; i++) ...[
-                        if (i > 0) ...[
-                          const SizedBox(width: spacing),
-                          _VDivider(color: c.divider, height: columnHeight),
-                        ],
-                        SizedBox(
-                          width: columnWidth,
-                          child: _OverviewStat(
-                            value: rows[r][i].$2,
-                            label: rows[r][i].$1,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
               ],
             );
           },
         ),
-      ],
+      ),
+    );
+  }
+
+  Future<void> _shareRecap() async {
+    final bytes = await _shareCapture.capture(pixelRatio: 3);
+    if (bytes == null) return;
+    final directory = await getTemporaryDirectory();
+    final file = File('${directory.path}/shelf-analytics-recap.png');
+    await file.writeAsBytes(bytes, flush: true);
+    await SharePlus.instance.share(
+      ShareParams(files: [XFile(file.path)], text: 'My Shelf reading recap'),
     );
   }
 }
 
-/// Painted width of [text] in [base] at the reader's current text scale.
-double _textWidth(BuildContext context, String text, TextStyle base) {
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: base.copyWith(color: context.c.ink),
-    ),
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  return painter.width;
-}
-
-/// Height of a stat column's content, used to align the separators that divide
-/// them. Derived from the text scale rather than fixed, so the dividers still
-/// match the row they sit in at large text sizes.
-const double columnHeight = 40.0;
-
-/// One OVERVIEW stat: the figure, with its label underneath.
-///
-/// No `FittedBox` and no `maxLines: 1`. Both were doing the same job — hiding
-/// the overflow — and both made the row unreadable at large text scales.
-/// Wrapping a label onto two lines is the correct outcome; shrinking it below
-/// the reader's chosen text size is not.
-class _OverviewStat extends StatelessWidget {
-  final String value;
-  final String label;
-
-  const _OverviewStat({required this.value, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(value, style: AppTextStyles.headlineMedium.copyWith(color: c.ink)),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: AppTextStyles.labelSmall.copyWith(color: c.inkTertiary),
-        ),
-      ],
-    );
-  }
-}
-
-/// Reading pace over the period: the real daily/monthly pages series.
-class _PaceCard extends StatelessWidget {
-  final ReadingAnalytics analytics;
-  final AnalyticsPeriod period;
-  final int days;
-
-  const _PaceCard({
-    required this.analytics,
+class _PeriodSelector extends StatelessWidget {
+  const _PeriodSelector({
     required this.period,
-    required this.days,
+    required this.offset,
+    required this.onSelect,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final points = ReadingAnalyticsBuilder.paceSeries(
-      analytics: analytics,
-      bucket: period.bucket,
-    );
-    final total = points.fold<int>(0, (sum, p) => sum + p.pagesRead);
-    final perDay = days == 0 ? 0 : total / days;
-
-    return _Card(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'READING PACE',
-                    style: AppTextStyles.sectionHeader.copyWith(
-                      color: c.inkSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${perDay.round()} pages/day avg',
-                    style: AppTextStyles.headlineMedium.copyWith(color: c.ink),
-                  ),
-                ],
-              ),
-            ),
-            // Flexible so the caption can wrap onto a second line rather than
-            // overflow. At 200% text scale "Over 10 active days" is wider
-            // than the room left beside the heading.
-            Flexible(
-              child: Text(
-                'Over $days active ${days == 1 ? 'day' : 'days'}',
-                textAlign: TextAlign.right,
-                style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-              ),
-            ),
-          ],
-        ),
-        if (points.length < 2)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-            child: Center(
-              child: Text(
-                'Not enough reading in this period to draw a trend.',
-                style: AppTextStyles.bodySmall.copyWith(color: c.inkTertiary),
-              ),
-            ),
-          )
-        else
-          PaceChart(
-            values: points.map((p) => p.pagesRead).toList(),
-            axisLabels: points.map((p) => p.label).toList(),
-            averageLabel: '${perDay.round()} avg',
-          ),
-      ],
-    );
-  }
-}
-
-/// The real activity heatmap.
-/// The monthly reading activity heatmap, with month navigation and a detail
-/// panel for the selected day.
-///
-/// This is the screen's single view of "when do I read". It replaces two
-/// cards that showed the same data twice: a week-column strip over the
-/// selected period, and a separate month calendar. The strip was also broken —
-/// over a long period it laid out hundreds of cells in one row and overflowed
-/// by hundreds of pixels — and the month calendar had no intensity legend and
-/// no bound on how far forward the reader could page.
-///
-/// One card is both simpler and honest: the month being shown is named, the
-/// reader can page back through their history and forward again, and the
-/// forward control stops at the current month because there is no reading
-/// recorded in the future.
-class _ActivityCard extends StatelessWidget {
-  /// Real per-day activity for [month], read from storage for that month
-  /// specifically rather than sliced out of the selected analytics period.
-  final List<DailyReadingActivity> activity;
-  final DateTime month;
-  final DateTime nowLocal;
-  final DateTime? selectedDay;
-  final List<ReadingSession> selectedSessions;
-  final Map<String, String> bookTitles;
-  final ValueChanged<DateTime> onMonthChanged;
-  final void Function(DateTime day) onDayTap;
-
-  const _ActivityCard({
-    required this.activity,
-    required this.month,
-    required this.nowLocal,
-    required this.selectedDay,
-    required this.selectedSessions,
-    required this.bookTitles,
-    required this.onMonthChanged,
-    required this.onDayTap,
-  });
-
-  /// The current month, as the first day of it.
-  DateTime get _currentMonth => DateTime(nowLocal.year, nowLocal.month);
-
-  /// Whether [month] is the newest month the reader can reach.
-  ///
-  /// The current month is the newest selectable month: there is no reading
-  /// recorded in the future, so paging forward past it would only ever show
-  /// an empty grid.
-  bool get _atCurrentMonth =>
-      month.year == _currentMonth.year && month.month == _currentMonth.month;
+  final AnalyticsPeriodView period;
+  final int offset;
+  final ValueChanged<AnalyticsPeriodView> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return _Card(
-      gap: 10,
-      children: [
-        Text(
-          'READING ACTIVITY',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        // The month and the controls that move it belong together, so they
-        // share a line. The section title sat beside the arrows before, which
-        // pushed the month name onto a line of its own.
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: _MonthHeading(month: month, nowLocal: nowLocal),
-            ),
-            _MonthStep(
-              icon: Icons.chevron_left,
-              label: 'Previous month',
-              onTap: () =>
-                  onMonthChanged(DateTime(month.year, month.month - 1)),
-            ),
-            _MonthStep(
-              icon: Icons.chevron_right,
-              label: 'Next month',
-              // Disabled at the current month, and never past it.
-              onTap: _atCurrentMonth
-                  ? null
-                  : () => onMonthChanged(DateTime(month.year, month.month + 1)),
-            ),
-          ],
-        ),
-        MonthlyActivityHeatmap(
-          activity: activity,
-          month: month,
-          nowLocal: nowLocal,
-          selectedDay: selectedDay,
-          onDayTap: (day, _) => onDayTap(day),
-        ),
-        // The detail panel is a caption on the grid, not a section of its own,
-        // so it is separated by a hairline rather than by a band of space.
-        const Divider(height: 1),
-        SelectedDayDetail(
-          day: selectedDay,
-          sessions: selectedSessions,
-          bookTitles: bookTitles,
-          nowLocal: nowLocal,
-        ),
-      ],
-    );
-  }
-}
-
-/// The month the heatmap is showing, and how much reading it holds.
-class _MonthHeading extends StatelessWidget {
-  final DateTime month;
-  final DateTime nowLocal;
-
-  const _MonthHeading({required this.month, required this.nowLocal});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final isCurrent =
-        month.year == nowLocal.year && month.month == nowLocal.month;
-    final heading = '${_monthNames[month.month - 1]} ${month.year}';
-    final headingStyle = AppTextStyles.headlineSmall.copyWith(color: c.ink);
-    final marker = '· this month';
-    final markerStyle = AppTextStyles.caption.copyWith(color: c.inkTertiary);
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        final headingWidth = TextPainter(
-          text: TextSpan(text: heading, style: headingStyle),
-          maxLines: 1,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout();
-        final markerWidth = isCurrent
-            ? (TextPainter(
-                text: TextSpan(text: marker, style: markerStyle),
-                maxLines: 1,
-                textDirection: Directionality.of(context),
-                textScaler: MediaQuery.textScalerOf(context),
-              )..layout())
-            : null;
-        final fitsOnOneLine =
-            markerWidth == null ||
-            constraints.maxWidth >=
-                headingWidth.width + AppSpacing.xs + markerWidth.width;
-
-        final monthName = Text(
-          heading,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: headingStyle,
-        );
-        if (!isCurrent) return monthName;
-
-        final monthMarker = Text(
-          marker,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: markerStyle,
-        );
-
-        if (!fitsOnOneLine) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [monthName, monthMarker],
-          );
-        }
-
-        return Row(
-          children: [
-            Flexible(child: monthName),
-            const SizedBox(width: AppSpacing.xs),
-            monthMarker,
-          ],
+        final options = AnalyticsPeriodView.values;
+        return Container(
+          height: 48,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: c.cardMuted,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+          ),
+          child: LayoutBuilder(
+            builder: (context, inner) {
+              final width = (inner.maxWidth - 8) / options.length;
+              final selected = options.indexOf(period);
+              return Stack(
+                children: [
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    left: selected * width,
+                    top: 0,
+                    bottom: 0,
+                    width: width,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: c.card,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: Border.all(color: c.border),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (final option in options)
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            selected: option == period,
+                            child: InkWell(
+                              onTap: () => onSelect(option),
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.pill,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  switch (option) {
+                                    AnalyticsPeriodView.week => 'Week',
+                                    AnalyticsPeriodView.month => 'Month',
+                                    AnalyticsPeriodView.year => 'Year',
+                                    AnalyticsPeriodView.allTime => 'All',
+                                  },
+                                  style: AppTextStyles.labelMedium.copyWith(
+                                    color: option == period
+                                        ? c.ink
+                                        : c.inkSecondary,
+                                    fontSize: 14,
+                                    fontWeight: option == period
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
         );
       },
     );
   }
-
-  static const _monthNames = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
 }
 
-class _MonthStep extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  const _MonthStep({required this.icon, required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return IconButton(
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-      tooltip: label,
-      // A disabled control has to read as disabled, not merely be inert. The
-      // colour comes from the style so the icon and the button cannot disagree.
-      style: IconButton.styleFrom(
-        foregroundColor: c.ink,
-        disabledForegroundColor: c.inkTertiary.withValues(alpha: 0.45),
-        minimumSize: const Size(48, 48),
-        padding: EdgeInsets.zero,
-      ),
-    );
-  }
-}
-
-/// Books read per calendar month, from real sessions.
-class _MonthlyCard extends StatelessWidget {
-  final List<MonthlyReadingStats> monthly;
-
-  const _MonthlyCard({required this.monthly});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    // The design shows a year; show the trailing 12 months, which is the same
-    // thing for a reader with under a year of history.
-    final visible = monthly.length <= 12
-        ? monthly
-        : monthly.sublist(monthly.length - 12);
-    final hasData = visible.any((m) => m.pagesRead > 0);
-
-    return _Card(
-      children: [
-        Text(
-          'PAGES PER MONTH',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        if (!hasData)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-            child: Center(
-              child: Text(
-                'No pages recorded yet.',
-                style: AppTextStyles.bodySmall.copyWith(color: c.inkTertiary),
-              ),
-            ),
-          )
-        else
-          MonthlyBars(
-            values: visible.map((m) => m.pagesRead).toList(),
-            labels: visible.map((m) => _monthInitial(m.monthNumber)).toList(),
-          ),
-      ],
-    );
-  }
-
-  static String _monthInitial(int month) => const [
-    'J',
-    'F',
-    'M',
-    'A',
-    'M',
-    'J',
-    'J',
-    'A',
-    'S',
-    'O',
-    'N',
-    'D',
-  ][month - 1];
-}
-
-/// Per-book analytics: pages, time, sessions and last read, for the period.
-class _PerBookCard extends StatelessWidget {
-  final ReadingAnalytics analytics;
-  final Map<String, Book> booksById;
-  final void Function(String bookId) onOpenBook;
-
-  const _PerBookCard({
-    required this.analytics,
-    required this.booksById,
-    required this.onOpenBook,
+class _RangeRow extends StatelessWidget {
+  const _RangeRow({
+    required this.snapshot,
+    required this.onPrevious,
+    required this.onNext,
+    required this.canNext,
   });
 
+  final AnalyticsSnapshot snapshot;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final bool canNext;
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final perBook = analytics.perBook;
-    if (perBook.isEmpty) return const SizedBox.shrink();
-
-    return _Card(
+    String range;
+    if (snapshot.period == AnalyticsPeriodView.allTime) {
+      range =
+          '${DateFormat.yMMMd().format(snapshot.range.from)} – '
+          '${DateFormat.yMMMd().format(snapshot.range.to)}';
+    } else if (snapshot.period == AnalyticsPeriodView.year) {
+      range = '${snapshot.range.from.year}';
+    } else if (snapshot.period == AnalyticsPeriodView.month) {
+      range = DateFormat.yMMMM().format(snapshot.range.from);
+    } else {
+      range =
+          '${DateFormat.MMMd().format(snapshot.range.from)} – '
+          '${DateFormat.MMMd().format(snapshot.range.to)}';
+    }
+    return Row(
       children: [
-        Text(
-          'PER BOOK',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+        if (snapshot.period != AnalyticsPeriodView.allTime)
+          IconButton(
+            tooltip: snapshot.period == AnalyticsPeriodView.month
+                ? 'Previous month'
+                : 'Previous period',
+            onPressed: onPrevious,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.chevron_left),
+          ),
+        Expanded(
+          child: Text(
+            range,
+            textAlign: snapshot.period == AnalyticsPeriodView.allTime
+                ? TextAlign.start
+                : TextAlign.center,
+            style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+          ),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          '${perBook.length} ${perBook.length == 1 ? 'book' : 'books'} read in this period',
-          style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        for (var i = 0; i < perBook.length; i++)
-          _BookRow(
-            stats: perBook[i],
-            title: booksById[perBook[i].bookId]?.title ?? 'Removed book',
-            isLast: i == perBook.length - 1,
-            dividerColor: c.divider,
-            onTap: () => onOpenBook(perBook[i].bookId),
+        if (snapshot.period != AnalyticsPeriodView.allTime)
+          IconButton(
+            tooltip: snapshot.period == AnalyticsPeriodView.month
+                ? 'Next month'
+                : 'Next period',
+            onPressed: canNext ? onNext : null,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.chevron_right),
           ),
       ],
     );
   }
 }
 
-class _BookRow extends StatelessWidget {
-  final BookReadingStats stats;
-  final String title;
-  final bool isLast;
-  final Color dividerColor;
-  final VoidCallback onTap;
-
-  const _BookRow({
-    required this.stats,
-    required this.title,
-    required this.isLast,
-    required this.dividerColor,
-    required this.onTap,
+class _AnalyticsEmptyState extends StatelessWidget {
+  const _AnalyticsEmptyState({
+    required this.shelf,
+    required this.snapshot,
+    required this.allSessions,
+    required this.onStart,
+    required this.onAddPast,
+    required this.onJumpToLast,
   });
+
+  final ShelfState shelf;
+  final AnalyticsSnapshot snapshot;
+  final List<ReadingSession> allSessions;
+  final VoidCallback onStart;
+  final VoidCallback onAddPast;
+  final ValueChanged<ReadingSession> onJumpToLast;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final lastRead = stats.lastReadAt == null
-        ? 'Never'
-        : formatSessionDay(stats.lastReadAt!.toLocal());
-
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          border: isLast
-              ? null
-              : Border(bottom: BorderSide(color: dividerColor)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
+    final last = allSessions.isEmpty
+        ? null
+        : (allSessions.toList()
+                ..sort((a, b) => b.startedAt.compareTo(a.startedAt)))
+              .first;
+    return _Card(
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: c.primaryContainer,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(height: 2),
+            child: Icon(Icons.show_chart_rounded, color: c.primary, size: 32),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            switch (snapshot.period) {
+              AnalyticsPeriodView.week => 'No reading recorded for this week',
+              AnalyticsPeriodView.month => 'No reading recorded for this month',
+              AnalyticsPeriodView.year => 'No reading recorded for this year',
+              AnalyticsPeriodView.allTime => 'No reading recorded',
+            },
+            textAlign: TextAlign.center,
+            style: AppTextStyles.titleLarge.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'This period is quiet. Your next session will bring it to life.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+          ),
+          if (last != null) ...[
+            const SizedBox(height: AppSpacing.md),
             Text(
-              '${stats.pagesRead} pages · '
-              '${_duration(stats.readingDuration.inMinutes)} · '
-              '${stats.sessionCount} '
-              '${stats.sessionCount == 1 ? 'session' : 'sessions'} · '
-              'last $lastRead',
-              style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+              'Your last session was on '
+              '${DateFormat.yMMMd().format(last.startedAt.toLocal())}',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+            ),
+            TextButton(
+              onPressed: () => onJumpToLast(last),
+              child: const Text('Jump to that period'),
             ),
           ],
-        ),
+          if (allSessions.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            InkWell(
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
+              ),
+              child: Text(
+                'Reading activity · View heatmap',
+                style: AppTextStyles.bodyMedium.copyWith(color: c.primary),
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: onStart,
+                  child: const Text('Start a reading session'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: onAddPast,
+                  child: const Text('Add a past session'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Genre distribution across the shelf. Real counts or an honest empty state.
-class _GenreCard extends StatelessWidget {
-  final Map<String, int> genres;
+class _ShareRecapCard extends StatelessWidget {
+  const _ShareRecapCard({required this.snapshot, required this.library});
 
-  const _GenreCard({required this.genres});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return _Card(
-      padding: 16,
-      gap: 12,
-      children: [
-        Text(
-          'TOP GENRES',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        if (genres.isEmpty)
-          Text(
-            'No genres recorded.',
-            style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-          )
-        else
-          GenreDonutChart(genres: genres),
-      ],
-    );
-  }
-}
-
-/// Book-length distribution of the shelf, by known page count.
-class _LengthCard extends StatelessWidget {
+  final AnalyticsSnapshot snapshot;
   final List<ShelfBook> library;
 
-  const _LengthCard({required this.library});
-
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    var short = 0, medium = 0, long = 0, unknown = 0;
-    for (final entry in library) {
-      final total = entry.totalPages;
-      if (total == null || total <= 0) {
-        unknown++;
-      } else if (total < 250) {
-        short++;
-      } else if (total <= 500) {
-        medium++;
-      } else {
-        long++;
-      }
-    }
-    final max = [short, medium, long, unknown].reduce((a, b) => a > b ? a : b);
-
-    return _Card(
-      padding: 16,
-      gap: 12,
-      children: [
-        Text(
-          'BOOK LENGTHS',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        if (library.isEmpty)
+    final pages = snapshot.pagesRead;
+    final books = library.where((book) => book.isFinished).length;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: c.primaryContainer,
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            'No books yet.',
-            style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-          )
-        else
-          for (final entry in [
-            ('Short (<250p)', short),
-            ('Medium', medium),
-            ('Long (>500p)', long),
-            ('Unknown', unknown),
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Flexible on both sides, so "Short (<250p)" and its
-                      // count cannot overflow the card at a large text scale.
-                      Flexible(
-                        child: Text(
-                          entry.$1,
-                          style: AppTextStyles.caption.copyWith(color: c.ink),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Flexible(
-                        child: Text(
-                          '${entry.$2}',
-                          textAlign: TextAlign.right,
-                          style: AppTextStyles.caption.copyWith(
-                            color: c.inkSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(100),
-                    child: LinearProgressIndicator(
-                      value: max == 0 ? 0 : entry.$2 / max,
-                      minHeight: 5,
-                      backgroundColor: c.track,
-                      valueColor: AlwaysStoppedAnimation<Color>(c.chartLine),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-      ],
-    );
-  }
-}
-
-/// Personal records, all derived from real data or absent.
-class _RecordsCard extends StatelessWidget {
-  final ReadingAnalytics analytics;
-  final List<ShelfBook> library;
-
-  const _RecordsCard({required this.analytics, required this.library});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final best = analytics.bestDay;
-
-    final records = <(String, String)>[
-      if (best != null)
-        (
-          'Busiest day',
-          '${formatSessionDay(best.date)} · ${best.pagesRead} pages',
-        ),
-      if (best != null)
-        ('Busiest day time', _duration(best.readingDuration.inMinutes)),
-      if (best != null) ('Most active day', _weekdayName(best.date)!),
-      if (analytics.mostActiveHour != null)
-        ('Usual reading hour', _hourLabel(analytics.mostActiveHour!)),
-      if (library.isNotEmpty) ('Longest book', _longestBookLabel(library)),
-    ];
-
-    if (records.isEmpty) return const SizedBox.shrink();
-
-    return _Card(
-      children: [
-        Text(
-          'PERSONAL RECORDS',
-          style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
-        ),
-        for (var i = 0; i < records.length; i++)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              border: i == records.length - 1
-                  ? null
-                  : Border(bottom: BorderSide(color: c.divider)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Both sides are flexible: a long label used to push the
-                // value off the edge of the row at large text scales.
-                Flexible(
-                  child: Text(
-                    records[i].$1,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: c.inkSecondary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Flexible(
-                  child: Text(
-                    records[i].$2,
-                    textAlign: TextAlign.right,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: c.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+            'Shelf recap',
+            style: AppTextStyles.labelMedium.copyWith(
+              color: c.onPrimaryContainer,
             ),
           ),
-      ],
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            _duration(snapshot.readingTime.inMinutes),
+            style: AppTextStyles.editorialTitle.copyWith(
+              color: c.onPrimaryContainer,
+              fontSize: 38,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '$pages pages · ${snapshot.sessions.length} sessions · '
+            '$books finished · ${snapshot.streak.current}-day streak',
+            style: AppTextStyles.bodySmall.copyWith(
+              color: c.onPrimaryContainer,
+            ),
+          ),
+        ],
+      ),
     );
-  }
-
-  static String? _weekdayName(DateTime? date) {
-    if (date == null) return null;
-    return const [
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday',
-    ][date.weekday - 1];
-  }
-
-  static String _hourLabel(int hour24) {
-    final h = hour24 % 12 == 0 ? 12 : hour24 % 12;
-    return '$h ${hour24 < 12 ? 'AM' : 'PM'}';
-  }
-
-  static String _longestBookLabel(List<ShelfBook> library) {
-    var bestTitle = '';
-    var bestPages = 0;
-    var found = false;
-    for (final entry in library) {
-      final total = entry.totalPages;
-      if (total != null && total > bestPages) {
-        bestPages = total;
-        bestTitle = entry.title;
-        found = true;
-      }
-    }
-    return found ? '$bestTitle · $bestPages pages' : 'No page counts yet';
   }
 }
 
-class _MiniStat extends StatelessWidget {
-  final String label;
-  final String value;
+class _HeroSummary extends StatelessWidget {
+  const _HeroSummary({
+    required this.snapshot,
+    required this.library,
+    required this.onShare,
+  });
 
-  const _MiniStat({required this.label, required this.value});
+  final AnalyticsSnapshot snapshot;
+  final List<ShelfBook> library;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: AppTextStyles.labelSmall.copyWith(color: c.inkSecondary),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(value, style: AppTextStyles.headlineMedium.copyWith(color: c.ink)),
-      ],
+    final finishedIds = snapshot.sessions
+        .map((session) => session.bookId)
+        .toSet();
+    final finished = library
+        .where((book) => book.isFinished && finishedIds.contains(book.id))
+        .length;
+    final stats = [
+      (
+        'PAGES READ',
+        '${snapshot.pagesRead}',
+        snapshot.pagesRead - snapshot.previousPagesRead,
+      ),
+      (
+        'SESSIONS',
+        '${snapshot.sessions.length}',
+        snapshot.sessions.length - snapshot.previousSessions.length,
+      ),
+      ('BOOKS FINISHED', '$finished', finished),
+      (
+        'Avg session',
+        '${snapshot.averageSessionMinutes} min',
+        snapshot.averageSessionMinutes,
+      ),
+    ];
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _duration(snapshot.readingTime.inMinutes),
+                  style: AppTextStyles.editorialTitle.copyWith(
+                    color: c.ink,
+                    fontSize: 42,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Share recap',
+                onPressed: onShare,
+                icon: Icon(Icons.share_outlined, color: c.primary),
+              ),
+            ],
+          ),
+          Text(
+            'READING TIME',
+            style: AppTextStyles.labelSmall.copyWith(color: c.inkSecondary),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 520 ? 4 : 2;
+              return Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.md,
+                children: [
+                  for (final stat in stats)
+                    SizedBox(
+                      width:
+                          (constraints.maxWidth -
+                              AppSpacing.md * (columns - 1)) /
+                          columns,
+                      child: _StatCard(
+                        label: stat.$1,
+                        value: stat.$2,
+                        delta: stat.$3,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Icon(
+                Icons.local_fire_department_rounded,
+                color: snapshot.streak.current > 0 ? c.success : c.inkTertiary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '${snapshot.streak.current}-day streak · '
+                  '${snapshot.streak.longest}-day longest',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: c.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// Honest empty state: names the period and says what to do next.
-class _NoActivity extends StatelessWidget {
-  final AnalyticsPeriod period;
-  final bool shelfIsEmpty;
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.delta,
+  });
 
-  const _NoActivity({required this.period, required this.shelfIsEmpty});
+  final String label;
+  final String value;
+  final int delta;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
+      constraints: const BoxConstraints(minHeight: 92),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: c.card,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(20),
+        color: c.cardMuted,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.auto_stories_outlined, size: 40, color: c.inkTertiary),
-          const SizedBox(height: AppSpacing.md),
           Text(
-            'No reading recorded for ${period.label.toLowerCase()}',
-            textAlign: TextAlign.center,
+            value,
             style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 2),
           Text(
-            shelfIsEmpty
-                ? 'Add a book and start a reading session to see real '
-                      'analytics here.'
-                : 'Start a reading session from a book you are reading, or add '
-                      'a past session, and these charts will fill in.',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+            label,
+            style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
           ),
         ],
       ),
@@ -1480,29 +788,779 @@ class _NoActivity extends StatelessWidget {
   }
 }
 
-/// A quiet analytics section; its heading and whitespace provide grouping.
-class _Card extends StatelessWidget {
-  final double padding;
-  final double gap;
-  final List<Widget> children;
+class _ReadingCharts extends StatelessWidget {
+  const _ReadingCharts({required this.snapshot, required this.library});
 
-  const _Card({
-    super.key,
-    this.padding = 18,
-    this.gap = 12,
-    required this.children,
-  });
+  final AnalyticsSnapshot snapshot;
+  final List<ShelfBook> library;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: padding / 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final c = context.c;
+    final sessions = snapshot.sessions;
+    final buckets = <DateTime, int>{};
+    final pages = <DateTime, int>{};
+    if (snapshot.period == AnalyticsPeriodView.week ||
+        snapshot.period == AnalyticsPeriodView.month) {
+      for (
+        var day = snapshot.range.from;
+        !day.isAfter(snapshot.range.to);
+        day = day.add(const Duration(days: 1))
+      ) {
+        buckets[day] = 0;
+        pages[day] = 0;
+      }
+      for (final session in sessions) {
+        final local = session.startedAt.toLocal();
+        final day = DateTime(local.year, local.month, local.day);
+        buckets[day] = (buckets[day] ?? 0) + session.duration.inMinutes;
+        pages[day] = (pages[day] ?? 0) + session.pagesRead;
+      }
+    } else {
+      for (final session in sessions) {
+        final local = session.startedAt.toLocal();
+        final key = snapshot.period == AnalyticsPeriodView.year
+            ? DateTime(local.year, local.month)
+            : DateTime(local.year);
+        buckets[key] = (buckets[key] ?? 0) + session.duration.inMinutes;
+        pages[key] = (pages[key] ?? 0) + session.pagesRead;
+      }
+    }
+    final sortedMinutes = buckets.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final sortedPages = pages.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final byDay = <DateTime, List<ReadingSession>>{};
+    for (final session in sessions) {
+      final local = session.startedAt.toLocal();
+      final day = DateTime(local.year, local.month, local.day);
+      byDay.putIfAbsent(day, () => []).add(session);
+    }
+    return Column(
+      children: [
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Reading time',
+                style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _BarChart(
+                values: sortedMinutes.map((e) => e.value.toDouble()).toList(),
+                labels: sortedMinutes.map((e) {
+                  if (snapshot.period == AnalyticsPeriodView.week ||
+                      snapshot.period == AnalyticsPeriodView.month) {
+                    return DateFormat.E().format(e.key);
+                  }
+                  return snapshot.period == AnalyticsPeriodView.year
+                      ? DateFormat.MMMM().format(e.key).substring(0, 3)
+                      : '${e.key.year}';
+                }).toList(),
+                highlightBest: true,
+                onTap: (index) {
+                  final date = sortedMinutes[index].key;
+                  final daySessions =
+                      snapshot.period == AnalyticsPeriodView.week ||
+                          snapshot.period == AnalyticsPeriodView.month
+                      ? byDay[date] ?? const <ReadingSession>[]
+                      : sessions.where((session) {
+                          final local = session.startedAt.toLocal();
+                          return snapshot.period == AnalyticsPeriodView.year
+                              ? local.year == date.year &&
+                                    local.month == date.month
+                              : local.year == date.year;
+                        }).toList();
+                  _showSessionSheet(context, date, daySessions, library);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pages per day',
+                style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _LineChart(
+                values: sortedPages.map((e) => e.value.toDouble()).toList(),
+              ),
+            ],
+          ),
+        ),
+        if (snapshot.period != AnalyticsPeriodView.week) ...[
+          const SizedBox(height: AppSpacing.xl),
+          Builder(
+            builder: (context) {
+              final c = context.c;
+              return InkWell(
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
+                ),
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 64),
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    borderRadius: BorderRadius.circular(AppRadii.lg),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.grid_view_rounded, color: c.primary),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Reading activity: ${snapshot.activeDays} active '
+                          '${snapshot.activeDays == 1 ? 'day' : 'days'} · View heatmap',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: c.ink,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: c.inkTertiary),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          _DistributionCard(snapshot: snapshot),
+        ],
+      ],
+    );
+  }
+
+  void _showSessionSheet(
+    BuildContext context,
+    DateTime date,
+    List<ReadingSession> sessions,
+    List<ShelfBook> library,
+  ) {
+    final c = context.c;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                DateFormat.yMMMd().format(date),
+                style: AppTextStyles.titleLarge.copyWith(color: c.ink),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              for (final session in sessions)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                  child: Builder(
+                    builder: (context) {
+                      final book = library.cast<ShelfBook?>().firstWhere(
+                        (item) => item?.id == session.bookId,
+                        orElse: () => null,
+                      );
+                      return Text(
+                        '${book?.title ?? 'Book'} · '
+                        '${session.duration.inMinutes} min · '
+                        '${session.pagesRead} pages',
+                        style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
+                      );
+                    },
+                  ),
+                ),
+              if (sessions.isEmpty)
+                Text(
+                  'No sessions',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: c.inkSecondary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BarChart extends StatelessWidget {
+  const _BarChart({
+    required this.values,
+    required this.labels,
+    required this.highlightBest,
+    required this.onTap,
+  });
+
+  final List<double> values;
+  final List<String> labels;
+  final bool highlightBest;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final peak = values.isEmpty ? 0.0 : values.reduce((a, b) => a > b ? a : b);
+    final best = peak == 0 ? -1 : values.indexOf(peak);
+    return SizedBox(
+      height: 180,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) SizedBox(height: gap),
-            children[i],
+          for (var i = 0; i < values.length; i++)
+            Expanded(
+              child: Semantics(
+                label: '${labels[i]}: ${values[i].round()} minutes',
+                child: InkWell(
+                  onTap: () => onTap(i),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(end: peak == 0 ? 0 : values[i] / peak),
+                        duration: const Duration(milliseconds: 500),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, value, _) => Container(
+                          width: values.length > 20 ? 5 : 18,
+                          height: math.max(3, value * 130).toDouble(),
+                          decoration: BoxDecoration(
+                            color: highlightBest && i == best
+                                ? c.primary
+                                : c.primary.withValues(alpha: 0.42),
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        labels[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.fade,
+                        style: AppTextStyles.caption.copyWith(
+                          color: c.inkTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LineChart extends StatelessWidget {
+  const _LineChart({required this.values});
+  final List<double> values;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SizedBox(
+      height: 150,
+      child: CustomPaint(painter: _LinePainter(values, c.primary)),
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  const _LinePainter(this.values, this.color);
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+    final max = values.reduce((a, b) => a > b ? a : b);
+    final points = <Offset>[];
+    for (var i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? size.width / 2
+          : i * size.width / (values.length - 1);
+      final y = max == 0
+          ? size.height
+          : size.height - values[i] / max * size.height;
+      points.add(Offset(x, y));
+    }
+    final fill = Path()..moveTo(points.first.dx, size.height);
+    for (final point in points) {
+      fill.lineTo(point.dx, point.dy);
+    }
+    fill.lineTo(points.last.dx, size.height);
+    fill.close();
+    canvas.drawPath(fill, Paint()..color = color.withValues(alpha: 0.12));
+    final line = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i < points.length; i++) {
+      final previous = points[i - 1];
+      final current = points[i];
+      line.cubicTo(
+        (previous.dx + current.dx) / 2,
+        previous.dy,
+        (previous.dx + current.dx) / 2,
+        current.dy,
+        current.dx,
+        current.dy,
+      );
+    }
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = color
+        ..strokeWidth = 3
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinePainter oldDelegate) =>
+      oldDelegate.values != values || oldDelegate.color != color;
+}
+
+class _DistributionCard extends StatelessWidget {
+  const _DistributionCard({required this.snapshot});
+  final AnalyticsSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final times = <String, int>{
+      'Morning': 0,
+      'Afternoon': 0,
+      'Evening': 0,
+      'Night': 0,
+    };
+    final weekdays = List<int>.filled(7, 0);
+    for (final session in snapshot.sessions) {
+      final local = session.startedAt.toLocal();
+      final block = local.hour < 6
+          ? 'Night'
+          : local.hour < 12
+          ? 'Morning'
+          : local.hour < 17
+          ? 'Afternoon'
+          : local.hour < 21
+          ? 'Evening'
+          : 'Night';
+      times[block] = (times[block] ?? 0) + session.duration.inMinutes;
+      weekdays[local.weekday - 1] += session.duration.inMinutes;
+    }
+    final peakTime = times.entries.reduce((a, b) => a.value >= b.value ? a : b);
+    final peakDay = weekdays.indexOf(weekdays.reduce((a, b) => a > b ? a : b));
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Reading rhythm',
+            style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Time of day',
+            style: AppTextStyles.labelMedium.copyWith(color: c.inkSecondary),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final entry in times.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 76,
+                    child: Text(
+                      entry.key,
+                      style: AppTextStyles.caption.copyWith(
+                        color: entry.key == peakTime.key
+                            ? c.primary
+                            : c.inkSecondary,
+                        fontWeight: entry.key == peakTime.key
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(
+                        end: times.values.reduce(math.max) == 0
+                            ? 0
+                            : entry.value / times.values.reduce(math.max),
+                      ),
+                      duration: const Duration(milliseconds: 450),
+                      builder: (_, value, _) => Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          height: 8,
+                          width: math.max(4, value * 160),
+                          decoration: BoxDecoration(
+                            color: entry.key == peakTime.key
+                                ? c.primary
+                                : c.track,
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    _duration(entry.value),
+                    style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Day of week',
+            style: AppTextStyles.labelMedium.copyWith(color: c.inkSecondary),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            height: 112,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < 7; i++)
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          width: 18,
+                          height: weekdays.reduce(math.max) == 0
+                              ? 3
+                              : math.max(
+                                  3,
+                                  weekdays[i] / weekdays.reduce(math.max) * 64,
+                                ),
+                          decoration: BoxDecoration(
+                            color: i == peakDay ? c.primary : c.track,
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+                          style: AppTextStyles.caption.copyWith(
+                            color: c.inkTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HabitsCard extends StatelessWidget {
+  const _HabitsCard({required this.snapshot});
+  final AnalyticsSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final goalDays = snapshot.activeDays;
+    final consistency = snapshot.consistency;
+    final byDay = <String, int>{};
+    for (final session in snapshot.sessions) {
+      final local = session.startedAt.toLocal();
+      final key =
+          '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+      byDay[key] = (byDay[key] ?? 0) + session.pagesRead;
+    }
+    final busiestKey = byDay.isEmpty
+        ? null
+        : byDay.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+    final busiestDate = busiestKey == null ? null : DateTime.parse(busiestKey);
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Reading habits',
+            style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'PERSONAL RECORDS',
+            style: AppTextStyles.labelSmall.copyWith(color: c.inkSecondary),
+          ),
+          if (busiestDate != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Busiest day',
+              style: AppTextStyles.labelMedium.copyWith(color: c.ink),
+            ),
+            Text(
+              DateFormat.MMMd().format(busiestDate),
+              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 500;
+              final children = [
+                _HabitTile(
+                  label: 'Average session',
+                  value: '${snapshot.averageSessionMinutes} min',
+                ),
+                _HabitTile(
+                  label: 'Longest session',
+                  value: '${snapshot.longestSessionMinutes} min',
+                ),
+                _HabitTile(
+                  label: 'Reading speed',
+                  value: '${snapshot.pagesPerHour} pages/hour',
+                ),
+              ];
+              return wide
+                  ? Row(
+                      children: [
+                        for (final child in children) ...[
+                          Expanded(child: child),
+                          if (child != children.last)
+                            const SizedBox(width: AppSpacing.sm),
+                        ],
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        for (final child in children) ...[
+                          child,
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
+                      ],
+                    );
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              SizedBox(
+                width: 88,
+                height: 88,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CircularProgressIndicator(
+                      value: consistency.clamp(0.0, 1.0),
+                      strokeWidth: 8,
+                      backgroundColor: c.track,
+                      color: c.primary,
+                    ),
+                    Text(
+                      '${(consistency * 100).round()}%',
+                      style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Consistency',
+                      style: AppTextStyles.labelMedium.copyWith(
+                        color: c.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      '$goalDays ${goalDays == 1 ? 'day' : 'days'} read',
+                      style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HabitTile extends StatelessWidget {
+  const _HabitTile({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 72),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: c.cardMuted,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: AppTextStyles.titleMedium.copyWith(
+              color: c.ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GoalAndBooksCard extends StatelessWidget {
+  const _GoalAndBooksCard({
+    required this.snapshot,
+    required this.library,
+    required this.now,
+  });
+
+  final AnalyticsSnapshot snapshot;
+  final List<ShelfBook> library;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final year = snapshot.range.from.year;
+    final finishedIds = snapshot.sessions
+        .map((session) => session.bookId)
+        .toSet();
+    final finished = library
+        .where((book) => book.isFinished && finishedIds.contains(book.id))
+        .length;
+    final elapsed = year == now.year
+        ? now.difference(DateTime(year)).inDays + 1
+        : DateTime(year + 1).difference(DateTime(year)).inDays;
+    final daysInYear = DateTime(year + 1).difference(DateTime(year)).inDays;
+    final target = 12;
+    final projected = elapsed == 0
+        ? finished
+        : (finished * daysInYear / elapsed).round();
+    final genreCounts = <String, int>{};
+    for (final book in library) {
+      for (final genre in book.genres) {
+        genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
+      }
+    }
+    final bookStats = <({ShelfBook book, int minutes, int pages})>[];
+    for (final book in library) {
+      final sessions = snapshot.sessions.where(
+        (session) => session.bookId == book.id,
+      );
+      final minutes = sessions.fold(
+        0,
+        (sum, session) => sum + session.duration.inMinutes,
+      );
+      final pages = sessions.fold(0, (sum, session) => sum + session.pagesRead);
+      if (minutes > 0) {
+        bookStats.add((book: book, minutes: minutes, pages: pages));
+      }
+    }
+    bookStats.sort((a, b) => b.minutes.compareTo(a.minutes));
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Reading goal',
+            style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            '$finished / $target books in $year',
+            style: AppTextStyles.titleLarge.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            child: LinearProgressIndicator(
+              value: target == 0 ? 0 : (finished / target).clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: c.track,
+              color: c.primary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'At this pace you’ll finish about $projected books this year.',
+            style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+          ),
+          if (genreCounts.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              'TOP GENRES',
+              style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            GenreDonutChart(genres: genreCounts),
+          ],
+          if (bookStats.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              'BOOK LENGTHS',
+              style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+            ),
+            Text(
+              'PER BOOK',
+              style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            for (final item in bookStats.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySmall.copyWith(color: c.ink),
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        '${item.pages} pages · ${_duration(item.minutes)}',
+                        textAlign: TextAlign.end,
+                        style: AppTextStyles.caption.copyWith(
+                          color: c.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ],
       ),
@@ -1510,22 +1568,246 @@ class _Card extends StatelessWidget {
   }
 }
 
-class _VDivider extends StatelessWidget {
-  final Color color;
-  final double height;
+class _SpendingSection extends StatefulWidget {
+  const _SpendingSection({
+    required this.library,
+    required this.snapshot,
+    required this.onSourceSelected,
+  });
 
-  const _VDivider({required this.color, this.height = 34});
+  final List<ShelfBook> library;
+  final AnalyticsSnapshot snapshot;
+  final ValueChanged<String> onSourceSelected;
+
+  @override
+  State<_SpendingSection> createState() => _SpendingSectionState();
+}
+
+class _SpendingSectionState extends State<_SpendingSection> {
+  BookSpendingPeriod _period = BookSpendingPeriod.year;
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: height, color: color);
+    final c = context.c;
+    final now = widget.snapshot.range.to;
+    final summary = BookSourceSelector.summarize(
+      books: widget.library,
+      period: _period,
+      nowLocal: now,
+    );
+    final hasPrices =
+        summary.periodSpentByCurrency.isNotEmpty ||
+        (summary.totalSpentByCurrency.isNotEmpty);
+    final periodMap = _period == BookSpendingPeriod.year
+        ? summary.periodSpentByCurrency
+        : summary.periodSpentByCurrency;
+    final paidCount = _period == BookSpendingPeriod.year
+        ? summary.periodPaidBooks
+        : summary.periodPaidBooks;
+    final hours = widget.snapshot.readingTime.inMinutes / 60;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Book spending',
+            style: AppTextStyles.titleMedium.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SegmentedButton<BookSpendingPeriod>(
+            segments: const [
+              ButtonSegment(
+                value: BookSpendingPeriod.month,
+                label: Text('Month spending'),
+              ),
+              ButtonSegment(
+                value: BookSpendingPeriod.year,
+                label: Text('Year spending'),
+              ),
+            ],
+            selected: {_period},
+            onSelectionChanged: (value) {
+              HapticFeedback.selectionClick();
+              setState(() => _period = value.first);
+            },
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          if (!hasPrices)
+            Text(
+              'Add where you got your books to see what your library costs.',
+              style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+            )
+          else ...[
+            Text(
+              _formatSpent(periodMap),
+              style: AppTextStyles.editorialTitle.copyWith(
+                color: c.ink,
+                fontSize: 34,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '$paidCount paid ${paidCount == 1 ? 'book' : 'books'}',
+              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+            ),
+            if (hours >= 1) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Cost per hour read · '
+                '${_formatSpent({for (final entry in periodMap.entries) entry.key: entry.value / hours})}',
+                style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            for (final source in summary.sources)
+              if ((summary.sourceCounts[source] ?? 0) > 0)
+                InkWell(
+                  onTap: () => widget.onSourceSelected(source),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: c.divider)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            source,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: c.ink,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${summary.sourceCounts[source]} '
+                          '${summary.sourceCounts[source] == 1 ? 'book' : 'books'}',
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: c.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: c.inkTertiary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _formatSpent(Map<String, double> amounts) {
+    if (amounts.isEmpty) return '0';
+    final parts = <String>[];
+    for (final entry in amounts.entries) {
+      parts.add(
+        NumberFormat.simpleCurrency(name: entry.key).format(entry.value),
+      );
+    }
+    return parts.join(' / ');
   }
 }
 
-/// `45 min`, `2h 10m`, or `2h`.
+class _InsightsCard extends StatelessWidget {
+  const _InsightsCard({required this.snapshot});
+  final AnalyticsSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final insights = <String>[];
+    if (snapshot.sessions.length >= 5 && snapshot.activeDays >= 3) {
+      final weekend = snapshot.sessions
+          .where((session) {
+            final weekday = session.startedAt.toLocal().weekday;
+            return weekday == DateTime.saturday || weekday == DateTime.sunday;
+          })
+          .fold(0, (sum, session) => sum + session.duration.inMinutes);
+      final weekdays = snapshot.sessions
+          .where((session) {
+            final weekday = session.startedAt.toLocal().weekday;
+            return weekday >= DateTime.monday && weekday <= DateTime.friday;
+          })
+          .fold(0, (sum, session) => sum + session.duration.inMinutes);
+      if (weekend > 0 && weekdays > 0) {
+        final change = ((weekend - weekdays) / weekdays * 100).round().abs();
+        insights.add(
+          weekend >= weekdays
+              ? 'You read $change% more on weekends.'
+              : 'You read $change% more on weekdays.',
+        );
+      }
+
+      if (snapshot.streak.longest > 0) {
+        insights.add('Your longest streak is ${snapshot.streak.longest} days.');
+      }
+      if (snapshot.mostActiveHour != null) {
+        final hour = snapshot.mostActiveHour!;
+        final label = DateFormat.jm().format(DateTime(2026, 1, 1, hour));
+        insights.add('You read most around $label.');
+      }
+    }
+    if (insights.isEmpty) {
+      return _Card(
+        child: Text(
+          'Insights unlock after a few more sessions.',
+          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 150,
+      child: PageView(
+        children: [
+          for (final insight in insights.take(3))
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: _Card(
+                child: Text(
+                  insight,
+                  style: AppTextStyles.titleMedium.copyWith(
+                    color: c.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+        border: Border.all(color: c.border),
+      ),
+      child: child,
+    );
+  }
+}
+
 String _duration(int minutes) {
-  if (minutes < 60) return '$minutes min';
+  if (minutes <= 0) return '0m';
   final hours = minutes ~/ 60;
-  final rest = minutes % 60;
-  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
+  final remainder = minutes % 60;
+  if (hours == 0) return '${remainder}m';
+  if (remainder == 0) return '${hours}h';
+  return '${hours}h ${remainder}m';
 }

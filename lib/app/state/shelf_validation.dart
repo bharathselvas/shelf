@@ -21,6 +21,8 @@ enum ShelfValidationError {
   invalidRating('Choose a rating between 1 and 5 stars.'),
   invalidAvatarUrl('That image address is not a valid URL.'),
   emptyProfileName('Enter a name for your profile.'),
+  invalidAcquisitionDetails('Check the source, price, and currency.'),
+  invalidBookLength('Enter a page count greater than zero.'),
   profileNotEditable('Your profile cannot be edited on this device.'),
   totalsUnavailable('Your reading totals could not be read.'),
   noteNotFound('That note no longer exists.'),

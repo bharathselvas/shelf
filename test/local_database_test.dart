@@ -27,6 +27,61 @@ void main() {
   setUpAll(ensureSqliteForTests);
 
   group('CRUD', () {
+    test(
+      'acquisition details persist and page-count edits clamp progress',
+      () async {
+        final db = openInMemoryShelfDatabase();
+        addTearDown(db.dispose);
+        final shelf = LocalShelfRepository(db);
+        await shelf.addBook(_book('acquisition'));
+        await shelf.updateStatus('acquisition', ReadingStatus.reading);
+        await shelf.updateProgress('acquisition', 250);
+
+        expect(
+          await shelf.updateBookAcquisition(
+            bookId: 'acquisition',
+            source: 'Book Club',
+            price: 8.5,
+            currency: 'CAD',
+            acquiredDate: DateTime(2026, 9, 3),
+          ),
+          isTrue,
+        );
+        expect(await shelf.updateTotalPages('acquisition', 180), isTrue);
+
+        final entry = (await shelf.getEntry('acquisition'))!;
+        expect(entry.book.source, 'Book Club');
+        expect(entry.book.price, 8.5);
+        expect(entry.book.currency, 'CAD');
+        expect(entry.book.acquiredDate, DateTime(2026, 9, 3));
+        expect(entry.book.totalPages, 180);
+        expect(entry.currentPage, 180);
+      },
+    );
+
+    test('cover refresh changes only the stored cover URL', () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      final shelf = LocalShelfRepository(db);
+      await shelf.addBook(_book('cover'));
+      await shelf.updateStatus('cover', ReadingStatus.reading);
+      await shelf.updateProgress('cover', 42);
+
+      expect(
+        await shelf.updateBookCover('cover', 'https://example.com/fresh.jpg'),
+        isTrue,
+      );
+      final entry = await shelf.getEntry('cover');
+      expect(entry!.book.coverUrl, 'https://example.com/fresh.jpg');
+      expect(entry.status, ReadingStatus.reading);
+      expect(entry.currentPage, 42);
+      expect(entry.book.title, 'Book cover');
+      expect(
+        await shelf.updateBookCover('missing', 'https://example.com/x.jpg'),
+        isFalse,
+      );
+    });
+
     test('add/get/update/remove round trip', () async {
       final db = openInMemoryShelfDatabase();
       addTearDown(db.dispose);
@@ -75,10 +130,7 @@ void main() {
       final books = LocalBookRepository(db);
       await shelf.addBook(_book('alpha'));
       await shelf.addBook(_book('beta'));
-      expect((await books.getCatalogue()).map((b) => b.id), [
-        'alpha',
-        'beta',
-      ]);
+      expect((await books.getCatalogue()).map((b) => b.id), ['alpha', 'beta']);
       expect((await books.searchBooks('alph')).first.id, 'alpha');
       expect(await books.getBook('beta'), isNotNull);
     });
@@ -166,6 +218,10 @@ void main() {
       expect(entry.publisher, isNull);
       expect(entry.isbn13, isNull);
       expect(entry.buyLink, isNull);
+      expect(entry.book.source, 'Bought');
+      expect(entry.book.price, isNull);
+      expect(entry.book.currency, 'USD');
+      expect(entry.book.acquiredDate, isNull);
       db.dispose();
     });
   });
@@ -181,39 +237,46 @@ void main() {
       expect(second.id, 'local-user');
     });
 
-    test('a new profile is dated from the clock, not a build-time constant',
-        () async {
-      final db = openInMemoryShelfDatabase();
-      addTearDown(db.dispose);
-      // A clock the build cannot know about: any hardcoded year fails here.
-      final repo = LocalProfileRepository(
-        db,
-        now: () => DateTime(2011, 7, 4),
-      );
-      final profile = await repo.getProfile();
-      expect(profile.memberSince, '2011-07-04');
-      expect(profile.memberSinceYear, '2011');
-    });
+    test(
+      'a new profile is dated from the clock, not a build-time constant',
+      () async {
+        final db = openInMemoryShelfDatabase();
+        addTearDown(db.dispose);
+        // A clock the build cannot know about: any hardcoded year fails here.
+        final repo = LocalProfileRepository(
+          db,
+          now: () => DateTime(2011, 7, 4),
+        );
+        final profile = await repo.getProfile();
+        expect(profile.memberSince, '2011-07-04');
+        expect(profile.memberSinceYear, '2011');
+      },
+    );
 
-    test('a renamed profile survives reopening the row and keeps its join date',
-        () async {
-      final db = openInMemoryShelfDatabase();
-      addTearDown(db.dispose);
-      final repo = LocalProfileRepository(db, now: () => DateTime(2011, 7, 4));
-      final created = await repo.getProfile();
+    test(
+      'a renamed profile survives reopening the row and keeps its join date',
+      () async {
+        final db = openInMemoryShelfDatabase();
+        addTearDown(db.dispose);
+        final repo = LocalProfileRepository(
+          db,
+          now: () => DateTime(2011, 7, 4),
+        );
+        final created = await repo.getProfile();
 
-      await repo.saveProfile(
-        created.copyWith(
-          name: '  Sam Rivera  ',
-          avatarUrl: '  https://example.com/a.png  ',
-        ),
-      );
+        await repo.saveProfile(
+          created.copyWith(
+            name: '  Sam Rivera  ',
+            avatarUrl: '  https://example.com/a.png  ',
+          ),
+        );
 
-      final stored = await LocalProfileRepository(db).getProfile();
-      expect(stored.name, 'Sam Rivera');
-      expect(stored.avatarUrl, 'https://example.com/a.png');
-      expect(stored.memberSince, '2011-07-04');
-    });
+        final stored = await LocalProfileRepository(db).getProfile();
+        expect(stored.name, 'Sam Rivera');
+        expect(stored.avatarUrl, 'https://example.com/a.png');
+        expect(stored.memberSince, '2011-07-04');
+      },
+    );
 
     test('saving a profile refuses a blank name', () async {
       final db = openInMemoryShelfDatabase();

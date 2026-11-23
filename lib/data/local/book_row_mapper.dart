@@ -12,9 +12,7 @@ Book bookFromRow(Row row) => Book(
   author: row['author'] as String,
   coverUrl: row['cover_url'] as String,
   synopsis: row['synopsis'] as String?,
-  genres: (jsonDecode(row['genres'] as String) as List)
-      .cast<String>()
-      .toList(),
+  genres: (jsonDecode(row['genres'] as String) as List).cast<String>().toList(),
   totalPages: row['total_pages'] as int?,
   publisher: row['publisher'] as String?,
   publishedDate: row['published_date'] as String?,
@@ -29,6 +27,10 @@ Book bookFromRow(Row row) => Book(
   retailPrice: (row['retail_price'] as num?)?.toDouble(),
   retailPriceCurrency: row['retail_price_currency'] as String?,
   buyLink: row['buy_link'] as String?,
+  source: row['source'] as String,
+  price: (row['price'] as num?)?.toDouble(),
+  currency: row['currency'] as String,
+  acquiredDate: DateTime.tryParse(row['acquired_date'] as String? ?? ''),
 );
 
 /// The column list for `INSERT INTO books`, kept next to the mapping.
@@ -36,7 +38,7 @@ const bookInsertColumns =
     'id, title, author, cover_url, synopsis, genres, total_pages, '
     'publisher, published_date, language, isbn10, isbn13, preview_link, '
     'info_link, saleability, list_price, list_price_currency, retail_price, '
-    'retail_price_currency, buy_link';
+    'retail_price_currency, buy_link, source, price, currency, acquired_date';
 
 List<Object?> bookInsertValues(Book book) => [
   book.id,
@@ -59,4 +61,8 @@ List<Object?> bookInsertValues(Book book) => [
   book.retailPrice,
   book.retailPriceCurrency,
   book.buyLink,
+  book.source,
+  book.price,
+  book.currency,
+  book.acquiredDate?.toIso8601String(),
 ];

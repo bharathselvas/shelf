@@ -26,6 +26,22 @@ abstract class ShelfRepository {
   /// the book is not shelved or the value is unchanged.
   Future<bool> updateProgress(String bookId, int page);
 
+  /// Replaces only a stale catalogue cover URL; reader progress and content
+  /// remain untouched. Returns false if the book is no longer on the shelf.
+  Future<bool> updateBookCover(String bookId, String coverUrl);
+
+  /// Stores reader-owned acquisition details for a shelved book.
+  Future<bool> updateBookAcquisition({
+    required String bookId,
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  });
+
+  /// Stores a positive page count and clamps the saved progress to it.
+  Future<bool> updateTotalPages(String bookId, int totalPages);
+
   /// Removes a book from the library. Returns `false` when absent.
   Future<bool> removeBook(String bookId);
 }

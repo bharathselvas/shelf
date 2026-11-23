@@ -29,9 +29,7 @@ class LocalBookNoteRepository implements BookNoteRepository {
 
   @override
   Future<Note?> getNote(String id) async {
-    final rows = _db.select('SELECT * FROM $_table WHERE id = ? LIMIT 1', [
-      id,
-    ]);
+    final rows = _db.select('SELECT * FROM $_table WHERE id = ? LIMIT 1', [id]);
     return rows.isEmpty ? null : _noteFromRow(rows.first);
   }
 
@@ -188,13 +186,15 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
   @override
   Future<void> addQuote(Quote quote) async {
     _db.execute(
-      'INSERT INTO $_table (id, book_id, text, page, created_at, updated_at) '
-      'VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO $_table '
+      '(id, book_id, text, page, is_favorite, created_at, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
         quote.id,
         quote.bookId,
         quote.text,
         quote.page,
+        quote.isFavorite ? 1 : 0,
         _stamp(quote.createdAt),
         _stamp(quote.updatedAt),
       ],
@@ -204,8 +204,15 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
   @override
   Future<bool> updateQuote(Quote quote) async {
     _db.execute(
-      'UPDATE $_table SET text = ?, page = ?, updated_at = ? WHERE id = ?',
-      [quote.text, quote.page, _stamp(quote.updatedAt), quote.id],
+      'UPDATE $_table SET text = ?, page = ?, is_favorite = ?, updated_at = ? '
+      'WHERE id = ?',
+      [
+        quote.text,
+        quote.page,
+        quote.isFavorite ? 1 : 0,
+        _stamp(quote.updatedAt),
+        quote.id,
+      ],
     );
     return _db.updatedRows > 0;
   }
@@ -224,11 +231,68 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
     return rows.map(_quoteFromRow).toList();
   }
 
+  @override
+  Future<List<PersonalQuote>> allPersonalQuotes() async {
+    final rows = _db.select(
+      'SELECT * FROM personal_quotes ORDER BY updated_at DESC, id DESC',
+    );
+    return rows
+        .map(
+          (row) => PersonalQuote(
+            id: row['id'] as String,
+            text: row['text'] as String,
+            isFavorite: (row['is_favorite'] as int) != 0,
+            createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
+            updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<void> addPersonalQuote(PersonalQuote quote) async {
+    _db.execute(
+      'INSERT INTO personal_quotes '
+      '(id, text, is_favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [
+        quote.id,
+        quote.text,
+        quote.isFavorite ? 1 : 0,
+        _stamp(quote.createdAt),
+        _stamp(quote.updatedAt),
+      ],
+    );
+  }
+
+  @override
+  Future<bool> deletePersonalQuote(String id) async {
+    _db.execute('DELETE FROM personal_quotes WHERE id = ?', [id]);
+    return _db.updatedRows > 0;
+  }
+
+  @override
+  Future<bool> setFavorite({
+    required String id,
+    required bool isFavorite,
+  }) async {
+    _db.execute('UPDATE book_quotes SET is_favorite = ? WHERE id = ?', [
+      isFavorite ? 1 : 0,
+      id,
+    ]);
+    if (_db.updatedRows > 0) return true;
+    _db.execute('UPDATE personal_quotes SET is_favorite = ? WHERE id = ?', [
+      isFavorite ? 1 : 0,
+      id,
+    ]);
+    return _db.updatedRows > 0;
+  }
+
   Quote _quoteFromRow(Row row) => Quote(
     id: row['id'] as String,
     bookId: row['book_id'] as String,
     text: row['text'] as String,
     page: row['page'] as int?,
+    isFavorite: (row['is_favorite'] as int) != 0,
     createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
     updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),
   );

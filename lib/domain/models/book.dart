@@ -34,6 +34,10 @@ class Book {
   final double? retailPrice;
   final String? retailPriceCurrency;
   final String? buyLink;
+  final String source;
+  final double? price;
+  final String currency;
+  final DateTime? acquiredDate;
 
   Book({
     required this.id,
@@ -56,7 +60,25 @@ class Book {
     this.retailPrice,
     this.retailPriceCurrency,
     this.buyLink,
-  });
+    String source = 'Bought',
+    this.price,
+    String currency = 'USD',
+    DateTime? acquiredDate,
+  }) : source = source.trim().isEmpty ? 'Bought' : source.trim(),
+       currency = currency.trim().isEmpty
+           ? 'USD'
+           : currency.trim().toUpperCase(),
+       acquiredDate = acquiredDate == null
+           ? null
+           : DateTime(acquiredDate.year, acquiredDate.month, acquiredDate.day) {
+    if (price != null && (!price!.isFinite || price! < 0)) {
+      throw ArgumentError.value(
+        price,
+        'price',
+        'Price must be finite and >= 0.',
+      );
+    }
+  }
 
   /// An independent copy, so mutating one holder never affects another.
   Book copy() => Book(
@@ -80,5 +102,96 @@ class Book {
     retailPrice: retailPrice,
     retailPriceCurrency: retailPriceCurrency,
     buyLink: buyLink,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
+  );
+
+  /// Returns the same catalogue record with a refreshed cover location.
+  Book withCoverUrl(String value) => Book(
+    id: id,
+    title: title,
+    author: author,
+    coverUrl: value,
+    synopsis: synopsis,
+    genres: List<String>.of(genres),
+    totalPages: totalPages,
+    publisher: publisher,
+    publishedDate: publishedDate,
+    language: language,
+    isbn10: isbn10,
+    isbn13: isbn13,
+    previewLink: previewLink,
+    infoLink: infoLink,
+    saleability: saleability,
+    listPrice: listPrice,
+    listPriceCurrency: listPriceCurrency,
+    retailPrice: retailPrice,
+    retailPriceCurrency: retailPriceCurrency,
+    buyLink: buyLink,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
+  );
+
+  Book withAcquisitionDetails({
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  }) => Book(
+    id: id,
+    title: title,
+    author: author,
+    coverUrl: coverUrl,
+    synopsis: synopsis,
+    genres: List<String>.of(genres),
+    totalPages: totalPages,
+    publisher: publisher,
+    publishedDate: publishedDate,
+    language: language,
+    isbn10: isbn10,
+    isbn13: isbn13,
+    previewLink: previewLink,
+    infoLink: infoLink,
+    saleability: saleability,
+    listPrice: listPrice,
+    listPriceCurrency: listPriceCurrency,
+    retailPrice: retailPrice,
+    retailPriceCurrency: retailPriceCurrency,
+    buyLink: buyLink,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
+  );
+
+  Book withTotalPages(int? value) => Book(
+    id: id,
+    title: title,
+    author: author,
+    coverUrl: coverUrl,
+    synopsis: synopsis,
+    genres: List<String>.of(genres),
+    totalPages: value,
+    publisher: publisher,
+    publishedDate: publishedDate,
+    language: language,
+    isbn10: isbn10,
+    isbn13: isbn13,
+    previewLink: previewLink,
+    infoLink: infoLink,
+    saleability: saleability,
+    listPrice: listPrice,
+    listPriceCurrency: listPriceCurrency,
+    retailPrice: retailPrice,
+    retailPriceCurrency: retailPriceCurrency,
+    buyLink: buyLink,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
   );
 }

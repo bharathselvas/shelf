@@ -18,7 +18,10 @@ import '../widgets/profile_dashboard.dart';
 /// sessions. Nothing is sampled, and there is no account — Shelf is local-first,
 /// so "profile" means the reader's own identity and history, not a login.
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.onOpenShelf, this.onSourceSelected});
+
+  final VoidCallback? onOpenShelf;
+  final ValueChanged<String>? onSourceSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +29,7 @@ class ProfileScreen extends StatelessWidget {
     final shelf = ShelfScope.of(context);
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: context.c.profileCanvas,
       body: SafeArea(
         child: ShelfContentFrame(
           maxWidth: 720,
@@ -43,7 +46,10 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.screenPadding,
                   ),
-                  child: const ProfileDashboard(),
+                  child: ProfileDashboard(
+                    onOpenShelf: onOpenShelf,
+                    onSourceSelected: onSourceSelected,
+                  ),
                 ),
 
                 const SizedBox(height: AppSpacing.xxl),
@@ -97,78 +103,85 @@ class _ProfileHeader extends StatelessWidget {
       padding: const EdgeInsets.only(
         top: AppSpacing.xxxl,
         bottom: AppSpacing.xxl,
+        left: AppSpacing.screenPadding,
+        right: AppSpacing.screenPadding,
       ),
-      child: Center(
-        child: Column(
-          children: [
-            Semantics(
-              button: editable,
-              label: editable
-                  ? 'Edit profile picture for ${user.name}'
-                  : 'Profile picture for ${user.name}',
-              // The initials below would otherwise be announced a second time,
-              // under this same node.
-              excludeSemantics: true,
-              child: GestureDetector(
-                onTap: editable ? () => _edit(context) : null,
-                child: CircleAvatar(
-                  radius: 44,
-                  backgroundColor: c.primaryContainer,
-                  backgroundImage: user.avatarUrl.isEmpty
-                      ? null
-                      : NetworkImage(user.avatarUrl),
-                  // A dead URL must not take the header down; the placeholder
-                  // circle is a perfectly good fallback.
-                  onBackgroundImageError: user.avatarUrl.isEmpty
-                      ? null
-                      : (_, _) {},
-                  child: user.avatarUrl.isEmpty
-                      ? Text(
-                          _initials(user.name),
-                          style: AppTextStyles.headlineMedium.copyWith(
-                            color: c.onPrimaryContainer,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      : null,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+      child: Stack(
+        children: [
+          Center(
+            child: Column(
               children: [
-                Flexible(
-                  child: Text(
-                    user.name,
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
+                Semantics(
+                  label: 'Profile picture for ${user.name}',
+                  excludeSemantics: true,
+                  child: CircleAvatar(
+                    radius: 44,
+                    backgroundColor: c.primaryContainer,
+                    backgroundImage: user.avatarUrl.isEmpty
+                        ? null
+                        : NetworkImage(user.avatarUrl),
+                    // A dead URL must not take the header down; the placeholder
+                    // circle is a perfectly good fallback.
+                    onBackgroundImageError: user.avatarUrl.isEmpty
+                        ? null
+                        : (_, _) {},
+                    child: user.avatarUrl.isEmpty
+                        ? Text(
+                            _initials(user.name),
+                            style: AppTextStyles.headlineMedium.copyWith(
+                              color: c.onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          )
+                        : null,
                   ),
                 ),
-                if (editable)
-                  // Keep the edit action at the app's 48dp touch-target floor.
-                  IconButton(
-                    onPressed: () => _edit(context),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    color: c.inkSecondary,
-                    tooltip: 'Edit profile',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  user.name,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.editorialTitle.copyWith(
+                    color: c.ink,
+                    fontSize: 30,
                   ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  year == null ? 'Local reader' : 'Using Shelf since $year',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: c.inkSecondary,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              // The join date is real stored data. A profile whose stored value
-              // is unreadable simply omits the line rather than inventing one.
-              year == null ? 'Local reader' : 'Using Shelf since $year',
-              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+          ),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: PopupMenuButton<String>(
+              tooltip: 'Profile options',
+              icon: const Icon(Icons.more_horiz),
+              itemBuilder: (_) => [
+                if (editable)
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Edit profile'),
+                  ),
+                const PopupMenuItem(value: 'settings', child: Text('Settings')),
+              ],
+              onSelected: (value) {
+                if (value == 'edit') {
+                  _edit(context);
+                } else {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  );
+                }
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

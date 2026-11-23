@@ -24,9 +24,24 @@ class AppTextStyles {
 
   static final TextStyle displayLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: FontWeight.w700,
     letterSpacing: -0.7,
+    height: 1.18,
+  );
+
+  /// Serif display for the Book Detail and Profile editorial hierarchy.
+  static final TextStyle editorialTitle = TextStyle(
+    fontFamily: 'serif',
+    fontSize: 32,
+    fontWeight: FontWeight.w700,
+    height: 1.16,
+  );
+
+  static final TextStyle editorialHeading = TextStyle(
+    fontFamily: 'serif',
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
     height: 1.2,
   );
 
@@ -40,20 +55,20 @@ class AppTextStyles {
 
   static final TextStyle headlineLarge = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.27,
   );
 
   static final TextStyle headlineMedium = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 19,
+    fontSize: 20,
     fontWeight: FontWeight.w600,
   );
 
   static final TextStyle headlineSmall = TextStyle(
     fontFamily: AppFonts.inter,
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
   );
 

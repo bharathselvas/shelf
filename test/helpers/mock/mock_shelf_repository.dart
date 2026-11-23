@@ -56,6 +56,57 @@ class MockShelfRepository implements ShelfRepository {
   }
 
   @override
+  Future<bool> updateBookCover(String bookId, String coverUrl) async {
+    final index = _library.indexWhere((entry) => entry.id == bookId);
+    if (index == -1) return false;
+    final current = _library[index];
+    if (current.book.coverUrl == coverUrl) return false;
+    _library[index] = ShelfBook(
+      book: current.book.withCoverUrl(coverUrl),
+      status: current.status,
+      currentPage: current.currentPage,
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> updateBookAcquisition({
+    required String bookId,
+    required String source,
+    required double? price,
+    required String currency,
+    required DateTime? acquiredDate,
+  }) async {
+    final index = _library.indexWhere((entry) => entry.id == bookId);
+    if (index == -1) return false;
+    final current = _library[index];
+    _library[index] = ShelfBook(
+      book: current.book.withAcquisitionDetails(
+        source: source,
+        price: price,
+        currency: currency,
+        acquiredDate: acquiredDate,
+      ),
+      status: current.status,
+      currentPage: current.currentPage,
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> updateTotalPages(String bookId, int totalPages) async {
+    final index = _library.indexWhere((entry) => entry.id == bookId);
+    if (index == -1 || totalPages < 1) return false;
+    final current = _library[index];
+    _library[index] = ShelfBook(
+      book: current.book.withTotalPages(totalPages),
+      status: current.status,
+      currentPage: current.isFinished ? totalPages : current.currentPage,
+    );
+    return true;
+  }
+
+  @override
   Future<bool> removeBook(String bookId) async {
     final before = _library.length;
     _library.removeWhere((e) => e.id == bookId);
