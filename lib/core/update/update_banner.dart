@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../constants/app_spacing.dart';
+import '../theme/shelf_colors.dart';
 import '../widgets/shelf_grouped_list.dart';
 import 'update_controller.dart';
 
@@ -44,6 +45,7 @@ class UpdateBanner extends StatelessWidget {
           title: 'Shelf ${manifest.versionName} is available',
           subtitle: subtitle,
           value: downloading ? null : action,
+          valueColor: context.c.primary,
           onTap: downloading ? null : () => unawaited(updates.update()),
         ),
         if (downloading) LinearProgressIndicator(value: updates.progress),

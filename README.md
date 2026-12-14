@@ -25,7 +25,9 @@ manager to install apps when Android asks. Later versions arrive inside the app.
 
 - Stores books, shelf status, progress, profile, preferences, reading sessions,
   goals, notes, bookmarks, quotes, and reviews in SQLite on the device.
-- Shows reading analytics, streaks and a yearly activity heatmap.
+- Lets you pick or create genres and mark any book as finished.
+- Shows reading analytics, finish-date estimates, streaks and a yearly activity
+  heatmap.
 - Supports export and restore through a versioned JSON backup.
 - Uses Google Books for optional book discovery, with your own API key. This is
   public book search, not Google sign-in. Saved reader data works offline.

@@ -103,6 +103,7 @@ class ShelfGroupedRow extends StatelessWidget {
     this.icon,
     this.iconColor,
     this.value,
+    this.valueColor,
     this.trailing,
     this.chevron = false,
     this.checked = false,
@@ -117,6 +118,9 @@ class ShelfGroupedRow extends StatelessWidget {
 
   /// A right-aligned secondary value, as in "Version  1.0.0".
   final String? value;
+
+  /// Tints [value] when it is an action rather than a fact.
+  final Color? valueColor;
   final Widget? trailing;
 
   /// Shows a disclosure chevron: the row navigates somewhere.
@@ -188,7 +192,7 @@ class ShelfGroupedRow extends StatelessWidget {
                   value!,
                   textAlign: TextAlign.end,
                   style: AppTextStyles.bodyLarge.copyWith(
-                    color: c.inkSecondary,
+                    color: valueColor ?? c.inkSecondary,
                   ),
                 ),
               ),

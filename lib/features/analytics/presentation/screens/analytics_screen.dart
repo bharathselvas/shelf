@@ -34,6 +34,7 @@ import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
 import '../../../profile/presentation/screens/profile_screen.dart';
 import '../widgets/genre_donut_chart.dart';
+import '../widgets/reading_insights_cards.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../../../../core/platform/haptics.dart';
 import '../../../../core/theme/app_icons.dart';
@@ -347,14 +348,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                               library: shelf.allBooks,
                             ),
                             const SizedBox(height: AppSpacing.xl),
-                            _InsightsCard(
+                            InsightsSection(
                               snapshot: snapshotData,
                               allSessions: sessions,
                               library: shelf.allBooks,
                               now: shelf.nowLocal,
                             ),
                             const SizedBox(height: AppSpacing.xl),
-                            _HabitsCard(snapshot: snapshotData),
+                            HabitsSection(
+                              snapshot: snapshotData,
+                              now: shelf.nowLocal,
+                            ),
                             const SizedBox(height: AppSpacing.xl),
                             _GoalAndBooksCard(
                               snapshot: snapshotData,
@@ -998,7 +1002,6 @@ class _ReadingCharts extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _SectionTitle(
-                icon: AppIcons.clock,
                 title: 'Reading time',
                 subtitle: 'Minutes, day by day',
               ),
@@ -1039,7 +1042,6 @@ class _ReadingCharts extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _SectionTitle(
-                icon: AppIcons.book,
                 title: 'Pages per day',
                 subtitle: 'The pages you turned',
               ),
@@ -1383,7 +1385,6 @@ class _DistributionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _SectionTitle(
-            icon: AppIcons.chartBar,
             title: 'Reading rhythm',
             subtitle: 'When you like to read',
           ),
@@ -1504,180 +1505,6 @@ class _DistributionCard extends StatelessWidget {
   }
 }
 
-class _HabitsCard extends StatelessWidget {
-  const _HabitsCard({required this.snapshot});
-  final AnalyticsSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final goalDays = snapshot.activeDays;
-    final consistency = snapshot.consistency;
-    final byDay = <String, int>{};
-    for (final session in snapshot.sessions) {
-      final local = session.startedAt.toLocal();
-      final key =
-          '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
-      byDay[key] = (byDay[key] ?? 0) + session.pagesRead;
-    }
-    final busiestKey = byDay.isEmpty
-        ? null
-        : byDay.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
-    final busiestDate = busiestKey == null ? null : DateTime.parse(busiestKey);
-    return _Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SectionTitle(
-            icon: AppIcons.rosette,
-            title: 'Reading habits',
-            subtitle: 'Your personal records',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            'PERSONAL RECORDS',
-            style: AppTextStyles.labelSmall.copyWith(color: c.inkSecondary),
-          ),
-          if (busiestDate != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Busiest day',
-              style: AppTextStyles.labelMedium.copyWith(color: c.ink),
-            ),
-            Text(
-              DateFormat.MMMd().format(busiestDate),
-              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 500;
-              final children = [
-                _HabitTile(
-                  label: 'Average session',
-                  value: '${snapshot.averageSessionMinutes} min',
-                ),
-                _HabitTile(
-                  label: 'Longest session',
-                  value: '${snapshot.longestSessionMinutes} min',
-                ),
-                _HabitTile(
-                  label: 'Reading speed',
-                  value: '${snapshot.pagesPerHour} pages/hour',
-                ),
-              ];
-              return wide
-                  ? Row(
-                      children: [
-                        for (final child in children) ...[
-                          Expanded(child: child),
-                          if (child != children.last)
-                            const SizedBox(width: AppSpacing.sm),
-                        ],
-                      ],
-                    )
-                  : Column(
-                      // Full-width tiles in one even column, rather than
-                      // each centred at its own width.
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final child in children) ...[
-                          child,
-                          const SizedBox(height: AppSpacing.sm),
-                        ],
-                      ],
-                    );
-            },
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              SizedBox(
-                width: 88,
-                height: 88,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox.expand(
-                      child: CircularProgressIndicator(
-                        value: consistency.clamp(0.0, 1.0),
-                        strokeWidth: 8,
-                        strokeCap: StrokeCap.round,
-                        backgroundColor: c.track,
-                        color: c.primary,
-                      ),
-                    ),
-                    Text(
-                      '${(consistency * 100).round()}%',
-                      style: AppTextStyles.titleMedium.copyWith(color: c.ink),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Consistency',
-                      style: AppTextStyles.labelMedium.copyWith(
-                        color: c.inkSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      '$goalDays ${goalDays == 1 ? 'day' : 'days'} read',
-                      style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HabitTile extends StatelessWidget {
-  const _HabitTile({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 72),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: c.cardMuted,
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: AppTextStyles.titleMedium.copyWith(
-              color: c.ink,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _GoalAndBooksCard extends StatelessWidget {
   const _GoalAndBooksCard({
     required this.snapshot,
@@ -1742,7 +1569,6 @@ class _GoalAndBooksCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _SectionTitle(
-            icon: AppIcons.flag,
             title: 'Reading goal',
             subtitle: 'How the year is going',
           ),
@@ -1951,7 +1777,6 @@ class _SpendingSectionState extends State<_SpendingSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _SectionTitle(
-            icon: AppIcons.tray,
             title: 'Book spending',
             subtitle: 'What your library costs',
           ),
@@ -2050,224 +1875,6 @@ class _SpendingSectionState extends State<_SpendingSection> {
   }
 }
 
-/// What the numbers add up to: a grid of short, specific findings, each with
-/// the figure that backs it. Only claims the data supports are made — every
-/// tile needs a minimum sample, so a single session never "reveals a habit".
-class _InsightsCard extends StatelessWidget {
-  const _InsightsCard({
-    required this.snapshot,
-    required this.allSessions,
-    required this.library,
-    required this.now,
-  });
-  final AnalyticsSnapshot snapshot;
-  final List<ReadingSession> allSessions;
-  final List<ShelfBook> library;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final insights = <_Insight>[];
-    final sessions = snapshot.sessions;
-    if (sessions.length >= 5 && snapshot.activeDays >= 3) {
-      final weekend = sessions
-          .where((session) {
-            final weekday = session.startedAt.toLocal().weekday;
-            return weekday == DateTime.saturday || weekday == DateTime.sunday;
-          })
-          .fold(0, (sum, session) => sum + session.duration.inMinutes);
-      final weekdays = sessions
-          .where((session) {
-            final weekday = session.startedAt.toLocal().weekday;
-            return weekday >= DateTime.monday && weekday <= DateTime.friday;
-          })
-          .fold(0, (sum, session) => sum + session.duration.inMinutes);
-      if (weekend > 0 && weekdays > 0) {
-        // Per day, not in total: there are five weekdays and two weekend days.
-        final perWeekend = weekend / 2;
-        final perWeekday = weekdays / 5;
-        final change = ((perWeekend - perWeekday) / perWeekday * 100)
-            .round()
-            .abs();
-        insights.add(
-          _Insight(
-            AppIcons.calendar,
-            '$change%',
-            perWeekend >= perWeekday
-                ? 'more per day on weekends'
-                : 'more per day on weekdays',
-          ),
-        );
-      }
-      if (snapshot.mostActiveHour != null) {
-        final hour = snapshot.mostActiveHour!;
-        insights.add(
-          _Insight(
-            AppIcons.clock,
-            DateFormat.j().format(DateTime(2026, 1, 1, hour)),
-            'is when you read most',
-          ),
-        );
-      }
-    }
-    if (snapshot.streak.longest > 1) {
-      insights.add(
-        _Insight(
-          AppIcons.flameFill,
-          '${snapshot.streak.longest} days',
-          'your longest streak',
-        ),
-      );
-    }
-    if (snapshot.pagesPerHour > 0 && snapshot.readingTime.inMinutes >= 30) {
-      insights.add(
-        _Insight(
-          AppIcons.speedometer,
-          '${snapshot.pagesPerHour} pages',
-          'an hour, on average',
-        ),
-      );
-    }
-
-    // Forecasts, from the reader's own pace across all their history.
-    final pace = _pagesPerMinute(allSessions);
-    final current = library.where((b) => b.isReading).toList()
-      ..sort((a, b) => b.currentPage.compareTo(a.currentPage));
-    for (final book in current) {
-      final total = book.totalPages ?? 0;
-      final left = total - book.currentPage;
-      if (pace == null || total <= 0 || left <= 0) continue;
-      final recentDays = _recentDailyMinutes(allSessions, now);
-      if (recentDays <= 0) break;
-      final days = (left / pace / recentDays).ceil();
-      final date = DateTime(now.year, now.month, now.day + days);
-      insights.add(
-        _Insight(
-          AppIcons.flag,
-          DateFormat.MMMd().format(date),
-          'to finish ${book.title} at your recent pace',
-        ),
-      );
-      break;
-    }
-    if (insights.isEmpty) {
-      return _Card(
-        child: Text(
-          'Insights unlock after a few more sessions.',
-          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.md),
-          child: const _SectionTitle(
-            icon: AppIcons.sparkles,
-            title: 'Insights',
-            subtitle: 'What your reading says about you',
-          ),
-        ),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final large = MediaQuery.textScalerOf(context).scale(10) > 13;
-            final columns = large ? 1 : 2;
-            const gap = AppSpacing.sm;
-            final width =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final insight in insights)
-                  SizedBox(width: width, child: _InsightTile(insight)),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  static double? _pagesPerMinute(List<ReadingSession> sessions) {
-    final pages = sessions.fold(0, (sum, s) => sum + s.pagesRead);
-    final minutes = sessions.fold(0, (sum, s) => sum + s.duration.inMinutes);
-    if (pages < 20 || minutes < 30) return null;
-    return pages / minutes;
-  }
-
-  /// Average minutes a day over the last two weeks.
-  static double _recentDailyMinutes(
-    List<ReadingSession> sessions,
-    DateTime now,
-  ) {
-    final from = now.subtract(const Duration(days: 14));
-    final minutes = sessions
-        .where((s) => s.startedAt.toLocal().isAfter(from))
-        .fold(0, (sum, s) => sum + s.duration.inMinutes);
-    return minutes / 14;
-  }
-}
-
-class _Insight {
-  const _Insight(this.icon, this.value, this.caption);
-  final IconData icon;
-  final String value;
-  final String caption;
-}
-
-class _InsightTile extends StatelessWidget {
-  const _InsightTile(this.insight);
-  final _Insight insight;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Semantics(
-      label: '${insight.value} ${insight.caption}',
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: c.card,
-          borderRadius: BorderRadius.circular(AppRadii.xl),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.sm - 2),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [c.chartSecondary, c.primary],
-                ),
-                borderRadius: BorderRadius.circular(AppRadii.md),
-              ),
-              child: Icon(insight.icon, size: 16, color: c.onPrimary),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              insight.value,
-              style: AppTextStyles.headlineMedium.copyWith(
-                color: c.ink,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              insight.caption,
-              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// "▲ 18% vs last month": reading time against the period before, in words
 /// as well as colour.
 class _DeltaChip extends StatelessWidget {
@@ -2343,16 +1950,10 @@ List<double> _dailyMinutes(AnalyticsSnapshot snapshot, DateTime now) {
   return values;
 }
 
-/// A section's heading: a small gradient badge with its icon, a bold title
-/// and one line saying what the section answers.
+/// A section's heading: a bold title and one line saying what it answers.
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+  const _SectionTitle({required this.title, required this.subtitle});
 
-  final IconData icon;
   final String title;
   final String subtitle;
 
@@ -2361,43 +1962,24 @@ class _SectionTitle extends StatelessWidget {
     final c = context.c;
     return Semantics(
       header: true,
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [c.chartSecondary, c.primary],
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTextStyles.headlineMedium.copyWith(
+                color: c.ink,
+                fontWeight: FontWeight.w700,
               ),
-              borderRadius: BorderRadius.circular(AppRadii.md),
             ),
-            child: Icon(icon, size: 18, color: c.onPrimary),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: AppTextStyles.headlineMedium.copyWith(
-                    color: c.ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: c.inkSecondary,
-                  ),
-                ),
-              ],
+            Text(
+              subtitle,
+              style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
