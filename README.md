@@ -86,9 +86,6 @@ inside the app.
 - iOS-style design with light and dark themes and large-text support.
 - Export and restore the whole library as a JSON file.
 
-> Genres, "mark as finished" for unread books and the new insights are in the
-> source and arrive with the release after 1.2.0.
-
 ## Set up book search
 
 Searching for books uses Google Books, which needs a free key of your own.
@@ -248,7 +245,11 @@ what happened and your Android version. Please leave your API key out.
 
 ## License
 
-No license has been chosen yet, so all rights are reserved by the author.
+Copyright © 2026 bharathselvas.
+
+Shelf is free software under the [GNU General Public License v3.0](LICENSE).
+You may use, study, change and share it. If you distribute a changed version,
+you must publish its source under the same license. It comes with no warranty.
 
 The bundled [Inter](https://github.com/rsms/inter) font is under the
 [SIL Open Font License 1.1](assets/fonts/OFL.txt).
