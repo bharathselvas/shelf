@@ -21,7 +21,7 @@ void _ensureSqlite() {
   } catch (_) {
     open.overrideFor(
       OperatingSystem.linux,
-      () => DynamicLibrary.open('/lib64/libsqlite3.so.0'),
+      () => DynamicLibrary.open('libsqlite3.so.0'),
     );
   }
 }
