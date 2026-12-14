@@ -21,13 +21,7 @@ import 'reading_streak.dart';
 import 'shelf_book.dart';
 
 /// Why an insight exists and how many observations it needed.
-enum InsightKind {
-  volume,
-  consistency,
-  pace,
-  preference,
-  record,
-}
+enum InsightKind { volume, consistency, pace, preference, record }
 
 /// One derived observation about the reader's own reading.
 class ReadingInsight {
@@ -90,7 +84,10 @@ class ReadingInsightBuilder {
     // ---- volume: this calendar month -------------------------------------
     final thisMonth = _sessionsInMonth(sessions, nowLocal.year, nowLocal.month);
     if (thisMonth.isNotEmpty) {
-      final pages = thisMonth.fold<int>(0, (sum, session) => sum + session.pagesRead);
+      final pages = thisMonth.fold<int>(
+        0,
+        (sum, session) => sum + session.pagesRead,
+      );
       final minutes = thisMonth.fold(
         0,
         (sum, session) => sum + session.duration.inMinutes,
@@ -120,15 +117,26 @@ class ReadingInsightBuilder {
       });
       final best = monthly.first;
       const names = [
-        'January', 'February', 'March', 'April', 'May', 'June',
-        'July', 'August', 'September', 'October', 'November', 'December',
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December',
       ];
       insights.add(
         ReadingInsight(
           id: 'busiest_month',
           title: 'Your busiest month',
           value: '${names[best.monthNumber - 1]} ${best.year}',
-          detail: '${_thousands(best.pagesRead)} pages across '
+          detail:
+              '${_thousands(best.pagesRead)} pages across '
               '${best.sessionCount} sessions',
           kind: InsightKind.record,
           sampleSize: monthly.length,
@@ -169,8 +177,11 @@ class ReadingInsightBuilder {
         ReadingInsight(
           id: 'avg_session',
           title: 'Typical session',
-          value: _duration(allTime.readingDuration.inMinutes ~/ allTime.sessionCount),
-          detail: '${allTime.averagePagesPerSession.round()} pages per session '
+          value: _duration(
+            allTime.readingDuration.inMinutes ~/ allTime.sessionCount,
+          ),
+          detail:
+              '${allTime.averagePagesPerSession.round()} pages per session '
               'over ${allTime.sessionCount} sessions',
           kind: InsightKind.pace,
           sampleSize: allTime.sessionCount,
@@ -237,7 +248,8 @@ class ReadingInsightBuilder {
           id: 'most_read_book',
           title: 'Most read book',
           value: topBook.title,
-          detail: '${_thousands(stats.pagesRead)} pages · '
+          detail:
+              '${_thousands(stats.pagesRead)} pages · '
               '${_duration(stats.readingDuration.inMinutes)}',
           kind: InsightKind.preference,
           sampleSize: stats.sessionCount,
@@ -249,12 +261,7 @@ class ReadingInsightBuilder {
     final finished = library.where((b) => b.isFinished).toList();
     if (finished.length >= 3) {
       final withStats = finished
-          .map(
-            (entry) => (
-              entry,
-              _bookSessions(entry.id, sessions),
-            ),
-          )
+          .map((entry) => (entry, _bookSessions(entry.id, sessions)))
           .where((pair) => pair.$2.length >= 2)
           .toList();
       if (withStats.isNotEmpty) {
@@ -284,9 +291,7 @@ class ReadingInsightBuilder {
     }
 
     // ---- volume: books finished this year --------------------------------
-    final finishedThisYear = library
-        .where((b) => b.isFinished)
-        .length;
+    final finishedThisYear = library.where((b) => b.isFinished).length;
     if (finishedThisYear > 0) {
       insights.add(
         ReadingInsight(
@@ -309,12 +314,10 @@ class ReadingInsightBuilder {
     List<ReadingSession> sessions,
     int year,
     int month,
-  ) => sessions
-      .where((s) {
-        final l = s.startedAt.toLocal();
-        return l.year == year && l.month == month;
-      })
-      .toList();
+  ) => sessions.where((s) {
+    final l = s.startedAt.toLocal();
+    return l.year == year && l.month == month;
+  }).toList();
 
   static List<ReadingSession> _bookSessions(
     String bookId,
@@ -329,8 +332,13 @@ class ReadingInsightBuilder {
   static (String, int)? _mostActiveWeekday(List<ReadingSession> sessions) {
     if (sessions.length < _minDistributionalSample) return null;
     const names = [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
-      'Friday', 'Saturday', 'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
     ];
     final counts = List<int>.filled(7, 0);
     for (final session in sessions) {

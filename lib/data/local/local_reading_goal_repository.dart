@@ -94,7 +94,8 @@ class LocalReadingGoalRepository implements ReadingGoalRepository {
     // An unknown persisted type must not crash the reader's goal list; the
     // CHECK constraint already prevents one being written, so this is only
     // reachable from a hand-edited database.
-    type: ReadingGoalType.fromStorageKey(row['type'] as String) ??
+    type:
+        ReadingGoalType.fromStorageKey(row['type'] as String) ??
         ReadingGoalType.booksPerYear,
     target: row['target'] as int,
     year: row['period_year'] as int,

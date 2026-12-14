@@ -118,11 +118,14 @@ class MockBookmarkRepository implements BookmarkRepository {
 }
 
 class MockBookQuoteRepository implements BookQuoteRepository {
-  MockBookQuoteRepository({List<Quote>? seed})
-    : _quotes = List<Quote>.of(seed ?? const []);
+  MockBookQuoteRepository({
+    List<Quote>? seed,
+    List<PersonalQuote>? personalSeed,
+  }) : _quotes = List<Quote>.of(seed ?? const []),
+       _personalQuotes = List<PersonalQuote>.of(personalSeed ?? const []);
 
   final List<Quote> _quotes;
-  final List<PersonalQuote> _personalQuotes = [];
+  final List<PersonalQuote> _personalQuotes;
 
   List<Quote> _sortedNewestFirst() {
     final copy = List<Quote>.of(_quotes);
@@ -176,11 +179,27 @@ class MockBookQuoteRepository implements BookQuoteRepository {
       List<PersonalQuote>.of(_personalQuotes);
 
   @override
+  Future<PersonalQuote?> getPersonalQuote(String id) async {
+    for (final quote in _personalQuotes) {
+      if (quote.id == id) return quote;
+    }
+    return null;
+  }
+
+  @override
   Future<void> addPersonalQuote(PersonalQuote quote) async {
     if (_personalQuotes.any((saved) => saved.id == quote.id)) {
       throw StateError('Duplicate personal quote id: ${quote.id}');
     }
     _personalQuotes.add(quote);
+  }
+
+  @override
+  Future<bool> updatePersonalQuote(PersonalQuote quote) async {
+    final index = _personalQuotes.indexWhere((saved) => saved.id == quote.id);
+    if (index == -1) return false;
+    _personalQuotes[index] = quote;
+    return true;
   }
 
   @override

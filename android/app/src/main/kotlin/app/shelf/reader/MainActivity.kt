@@ -14,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 private const val GALLERY_CHANNEL = "app.shelf/gallery"
+private const val WIDGET_CHANNEL = "app.shelf/widget"
 private const val WRITE_STORAGE_REQUEST = 1701
 
 class MainActivity : FlutterActivity() {
@@ -23,6 +24,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL)
+            .setMethodCallHandler(Updater(this))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GALLERY_CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method != "saveImage") {
@@ -36,6 +39,23 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
                 saveImage(bytes, fileName, result)
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIDGET_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "update") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val data = call.arguments as? Map<*, *>
+                if (data == null) {
+                    result.error("invalid_widget_data", "Widget data is missing.", null)
+                    return@setMethodCallHandler
+                }
+                ShelfWidgetProvider.save(
+                    applicationContext,
+                    data.entries.associate { (key, value) -> key.toString() to value }
+                )
+                result.success(null)
             }
     }
 

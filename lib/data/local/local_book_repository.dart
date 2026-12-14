@@ -1,6 +1,7 @@
 import '../../../domain/models/book.dart';
 import 'book_row_mapper.dart';
 import '../../../domain/repositories/book_repository.dart';
+
 import 'package:sqlite3/sqlite3.dart';
 
 /// SQLite-backed [BookRepository] over the local `books` table.
@@ -39,10 +40,7 @@ class LocalBookRepository implements BookRepository {
 
   @override
   Future<Book?> getBook(String id) async {
-    final rows = _db.select(
-      'SELECT * FROM books WHERE id = ?',
-      [id],
-    );
+    final rows = _db.select('SELECT * FROM books WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
     return bookFromRow(rows.first);
   }

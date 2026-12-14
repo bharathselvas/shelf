@@ -21,7 +21,8 @@ enum ReadingGoalType {
   final String label;
 
   /// Whether progress is measured in finished books (true) or pages read.
-  bool get countsBooks => this == ReadingGoalType.booksPerYear ||
+  bool get countsBooks =>
+      this == ReadingGoalType.booksPerYear ||
       this == ReadingGoalType.booksPerMonth;
 
   /// Whether the goal is scoped to a single month rather than a year.
@@ -73,10 +74,18 @@ class ReadingGoal {
     }
     if (type.isMonthly) {
       if (month == null || month! < 1 || month! > 12) {
-        throw ArgumentError.value(month, 'month', 'Monthly goals need a month in 1..12.');
+        throw ArgumentError.value(
+          month,
+          'month',
+          'Monthly goals need a month in 1..12.',
+        );
       }
     } else if (month != null) {
-      throw ArgumentError.value(month, 'month', 'Yearly goals must not have a month.');
+      throw ArgumentError.value(
+        month,
+        'month',
+        'Yearly goals must not have a month.',
+      );
     }
   }
 
@@ -94,8 +103,7 @@ class ReadingGoal {
 
   /// Whether this is the goal a reader would mean for "now" on [at]: same type,
   /// and the period containing that instant.
-  bool appliesAt(DateTime at) =>
-      type.isMonthly ? covers(at) : at.year == year;
+  bool appliesAt(DateTime at) => type.isMonthly ? covers(at) : at.year == year;
 
   /// `2026` for a yearly goal, `2026-10` for a monthly one.
   String get periodLabel =>
@@ -143,15 +151,15 @@ class GoalProgress {
 
   const GoalProgress({required this.goal, required this.current});
 
-  static GoalProgress of(ReadingGoal goal) => GoalProgress(goal: goal, current: 0);
+  static GoalProgress of(ReadingGoal goal) =>
+      GoalProgress(goal: goal, current: 0);
 
   int get target => goal.target;
 
   /// `0.0..1.0`. Clamped, so over-achievement reads as complete rather than
   /// overflowing a progress bar.
-  double get fraction => target <= 0
-      ? 0
-      : (current / target).clamp(0.0, 1.0).toDouble();
+  double get fraction =>
+      target <= 0 ? 0 : (current / target).clamp(0.0, 1.0).toDouble();
 
   int get percent => (fraction * 100).round();
 

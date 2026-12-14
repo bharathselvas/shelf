@@ -101,9 +101,9 @@ class ActivityIntensity {
   /// readable without a legend eating a row of the card, and puts the numbers
   /// where assistive technology can reach them instead of leaving them in the
   /// colours alone.
-  static String get scaleDescription => [
-    for (var level = 0; level < bandCount; level++) labelForLevel(level),
-  ].join(', ');
+  static String get scaleDescription =>
+      [for (var level = 0; level < bandCount; level++) labelForLevel(level)]
+          .join(', ');
 
   /// The activity for [day] in [activity], or an empty day when there is none.
   static DailyReadingActivity activityFor(

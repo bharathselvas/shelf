@@ -6,6 +6,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_streak.dart';
 import '../../../../domain/models/reading_activity.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The at-a-glance strip at the top of Home: today's reading, the live session,
 /// and the current streak.
@@ -167,7 +168,7 @@ class _ActiveBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.menu_book_rounded, size: 16, color: c.onPrimaryContainer),
+          Icon(AppIcons.bookFill, size: 16, color: c.onPrimaryContainer),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(

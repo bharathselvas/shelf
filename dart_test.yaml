@@ -16,3 +16,8 @@ tags:
   network:
     # https://pub.dev/packages/test#tags
     skip: "live network test — run with --run-skipped"
+  # Golden images depend on the host's font rasteriser. Run and refresh them
+  # deliberately on one machine:
+  #   flutter test --run-skipped --tags golden --update-goldens
+  golden:
+    skip: "golden images — run with --run-skipped --tags golden"

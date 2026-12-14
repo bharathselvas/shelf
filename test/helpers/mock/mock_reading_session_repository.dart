@@ -10,10 +10,13 @@ import 'package:shelf/domain/repositories/reading_session_repository.dart';
 /// the same calendar day SQLite's `date(col,'localtime')` produces for the same
 /// instants, so tests built on the mock see the same numbers as production.
 class MockReadingSessionRepository implements ReadingSessionRepository {
-  MockReadingSessionRepository({List<ReadingSession>? seed})
-    : _sessions = List<ReadingSession>.of(seed ?? const []);
+  MockReadingSessionRepository({
+    List<ReadingSession>? seed,
+    this.allSessionsError,
+  }) : _sessions = List<ReadingSession>.of(seed ?? const []);
 
   final List<ReadingSession> _sessions;
+  Object? allSessionsError;
 
   /// Newest first, matching the SQLite repository's ordering: `started_at`
   /// descending, then reverse insertion order as the tiebreak. Insertion order
@@ -69,16 +72,17 @@ class MockReadingSessionRepository implements ReadingSessionRepository {
       _sortAll().take(limit).toList();
 
   @override
-  Future<List<ReadingSession>> sessionsInRange(DateTime from, DateTime to) async =>
-      _sortAll()
-          .where(
-            (s) =>
-                !s.startedAt.isBefore(from) && !s.startedAt.isAfter(to),
-          )
-          .toList();
+  Future<List<ReadingSession>> sessionsInRange(
+    DateTime from,
+    DateTime to,
+  ) async => _sortAll()
+      .where((s) => !s.startedAt.isBefore(from) && !s.startedAt.isAfter(to))
+      .toList();
 
   @override
   Future<List<ReadingSession>> allSessions() async {
+    // ignore: only_throw_errors
+    if (allSessionsError case final error?) throw error;
     final copy = List<ReadingSession>.of(_sessions);
     copy.sort((a, b) {
       final byTime = a.startedAt.compareTo(b.startedAt);
@@ -100,7 +104,11 @@ class MockReadingSessionRepository implements ReadingSessionRepository {
     for (final session in _sessions) {
       if (session.startedAt.isBefore(startUtc)) continue;
       if (!session.startedAt.isBefore(endUtc)) continue;
-      byDay.putIfAbsent(localDayKey(localDayOfInstant(session.startedAt)), () => [])
+      byDay
+          .putIfAbsent(
+            localDayKey(localDayOfInstant(session.startedAt)),
+            () => [],
+          )
           .add(session);
     }
 

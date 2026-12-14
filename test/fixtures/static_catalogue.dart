@@ -13,8 +13,7 @@ class MockCatalogue {
     title: 'Interior Architecture',
     author: 'Annette de Keyser',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739161-L.jpg',
-    synopsis:
-        'An exploration of spaces, physical layouts, and architectural interior expressions across modern European design studios. Annette de Keyser details the structural transitions, minimalist interventions, and light curation protocols that shape contemporary structures.',
+    synopsis: 'An exploration of spaces, physical layouts, and architectural interior expressions across modern European design studios. Annette de Keyser details the structural transitions, minimalist interventions, and light curation protocols that shape contemporary structures.',
     genres: ['Fantasy', 'Adventure'],
     totalPages: 480,
   );
@@ -24,8 +23,7 @@ class MockCatalogue {
     title: 'Design Systems',
     author: 'Annette de Keyser',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739095-L.jpg',
-    synopsis:
-        'A comprehensive guide to building scalable design systems for modern digital products.',
+    synopsis: 'A comprehensive guide to building scalable design systems for modern digital products.',
     genres: ['Design', 'Technology'],
     totalPages: 320,
   );
@@ -35,8 +33,7 @@ class MockCatalogue {
     title: 'Silent Woods',
     author: 'Marcus Vance',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739196-L.jpg',
-    synopsis:
-        'A haunting tale set in the dark forests of Northern Europe, where silence holds ancient secrets.',
+    synopsis: 'A haunting tale set in the dark forests of Northern Europe, where silence holds ancient secrets.',
     genres: ['Fiction', 'Mystery'],
     totalPages: 356,
   );
@@ -46,8 +43,7 @@ class MockCatalogue {
     title: 'The Loom',
     author: 'H. J. Cole',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739222-L.jpg',
-    synopsis:
-        'The grand tapestry of civilisation, woven from a million individual threads of human story.',
+    synopsis: 'The grand tapestry of civilisation, woven from a million individual threads of human story.',
     genres: ['Historical', 'Fiction'],
     totalPages: 412,
   );
@@ -57,8 +53,7 @@ class MockCatalogue {
     title: 'Blue Ocean',
     author: 'Sarah Lin',
     coverUrl: 'https://covers.openlibrary.org/b/id/8225261-L.jpg',
-    synopsis:
-        'Making the competition irrelevant by creating uncontested market space.',
+    synopsis: 'Making the competition irrelevant by creating uncontested market space.',
     genres: ['Non-fiction', 'Business'],
     totalPages: 296,
   );
@@ -68,8 +63,7 @@ class MockCatalogue {
     title: 'Sands of Time',
     author: 'P. K. Roy',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739080-L.jpg',
-    synopsis:
-        'An epic journey across the deserts of antiquity, following an archaeologist who uncovers a lost civilisation.',
+    synopsis: 'An epic journey across the deserts of antiquity, following an archaeologist who uncovers a lost civilisation.',
     genres: ['Adventure', 'Historical'],
     totalPages: 510,
   );
@@ -79,8 +73,7 @@ class MockCatalogue {
     title: 'Constellate',
     author: 'R. G. Black',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739100-L.jpg',
-    synopsis:
-        'A science-fiction odyssey through the furthest reaches of the known universe.',
+    synopsis: 'A science-fiction odyssey through the furthest reaches of the known universe.',
     genres: ['Sci-fi', 'Adventure'],
     totalPages: 438,
   );
@@ -90,8 +83,7 @@ class MockCatalogue {
     title: 'The Starless Sea',
     author: 'Erin Morgenstern',
     coverUrl: 'https://covers.openlibrary.org/b/id/8739110-L.jpg',
-    synopsis:
-        'A young man finds a book with a story that contains his own portrait, launching him into a world of mystery.',
+    synopsis: 'A young man finds a book with a story that contains his own portrait, launching him into a world of mystery.',
     genres: ['Fantasy', 'Fiction'],
     totalPages: 512,
   );

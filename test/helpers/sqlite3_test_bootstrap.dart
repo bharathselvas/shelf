@@ -1,4 +1,5 @@
 import 'dart:ffi';
+
 import 'package:sqlite3/open.dart';
 
 /// Loads the system SQLite library on Linux test hosts.

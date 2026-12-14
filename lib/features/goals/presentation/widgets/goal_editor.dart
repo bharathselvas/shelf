@@ -4,6 +4,7 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_goal.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// Editor for one reading goal.
 ///
@@ -30,7 +31,8 @@ class GoalEditorSheet extends StatefulWidget {
     int target,
     int year,
     int? month,
-  ) onSubmit;
+  )
+  onSubmit;
 
   const GoalEditorSheet({
     super.key,
@@ -139,7 +141,7 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(AppIcons.xmark),
                   tooltip: 'Cancel',
                 ),
               ],
@@ -148,7 +150,9 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
 
             Text(
               'TYPE',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             for (final type in ReadingGoalType.values)
@@ -158,8 +162,8 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
                 onTap: () => setState(() => _type = type),
                 leading: Icon(
                   type == _type
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
+                      ? AppIcons.checkmarkCircleFill
+                      : AppIcons.circle,
                   size: 20,
                   color: type == _type ? c.primary : c.inkTertiary,
                 ),
@@ -172,7 +176,9 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
             const SizedBox(height: AppSpacing.md),
             Text(
               'TARGET',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -188,7 +194,9 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
             const SizedBox(height: AppSpacing.lg),
             Text(
               _type.isMonthly ? 'MONTH' : 'YEAR',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             DropdownButtonFormField<int>(
@@ -230,7 +238,11 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.error_outline, size: 16, color: c.danger),
+                  Icon(
+                    AppIcons.exclamationmarkCircle,
+                    size: 16,
+                    color: c.danger,
+                  ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -251,7 +263,9 @@ class _GoalEditorSheetState extends State<GoalEditorSheet> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator.adaptive(
+                          strokeWidth: 2,
+                        ),
                       )
                     : Text(
                         widget.existing == null ? 'Set goal' : 'Update goal',
@@ -304,10 +318,12 @@ class GoalProgressCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.cardPadding),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(
-          color: progress.achieved ? c.success : c.border,
-        ),
-        borderRadius: BorderRadius.circular(AppRadii.lg),
+        // Cells are separated by fill, iOS-style; an outline is kept only as
+        // the "achieved" highlight.
+        border: progress.achieved
+            ? Border.all(color: c.success, width: 1.5)
+            : null,
+        borderRadius: BorderRadius.circular(AppRadii.card),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,22 +340,16 @@ class GoalProgressCard extends StatelessWidget {
                 onPressed: onEdit,
                 iconSize: 18,
                 tooltip: 'Edit ${goal.type.label.toLowerCase()} goal',
-                constraints: const BoxConstraints(
-                  minWidth: 48,
-                  minHeight: 48,
-                ),
-                icon: const Icon(Icons.edit_outlined),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                icon: const Icon(AppIcons.pencil),
               ),
               IconButton(
                 onPressed: onDelete,
                 iconSize: 18,
                 tooltip: 'Delete ${goal.type.label.toLowerCase()} goal',
                 color: c.danger,
-                constraints: const BoxConstraints(
-                  minWidth: 48,
-                  minHeight: 48,
-                ),
-                icon: const Icon(Icons.delete_outline),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                icon: const Icon(AppIcons.trash),
               ),
             ],
           ),

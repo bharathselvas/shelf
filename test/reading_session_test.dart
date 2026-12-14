@@ -98,11 +98,17 @@ void main() {
     });
 
     test('negative startPage is rejected', () {
-      expect(() => _session(startPage: -1, endPage: 10), throwsA(isA<ArgumentError>()));
+      expect(
+        () => _session(startPage: -1, endPage: 10),
+        throwsA(isA<ArgumentError>()),
+      );
     });
 
     test('negative endPage is rejected', () {
-      expect(() => _session(startPage: 0, endPage: -1), throwsA(isA<ArgumentError>()));
+      expect(
+        () => _session(startPage: 0, endPage: -1),
+        throwsA(isA<ArgumentError>()),
+      );
     });
 
     test('an empty id is rejected', () {
@@ -121,9 +127,12 @@ void main() {
       expect(session.startPage, 0);
     });
 
-    test('startPage == endPage is legal (reader looked but did not advance)', () {
-      expect(_session(startPage: 88, endPage: 88).pagesRead, 0);
-    });
+    test(
+      'startPage == endPage is legal (reader looked but did not advance)',
+      () {
+        expect(_session(startPage: 88, endPage: 88).pagesRead, 0);
+      },
+    );
 
     test('a single microsecond session is valid', () {
       final session = _session(

@@ -40,6 +40,8 @@ class _SpyLauncher extends UrlLauncherPlatform {
   Future<bool> launchUrl(String url, LaunchOptions options) async {
     requested.add(url);
     final failure = throwWith;
+    // Fakes rethrow whatever the test hands them, Errors or not.
+    // ignore: only_throw_errors
     if (failure != null) throw failure;
     return returnsTrue;
   }
@@ -80,6 +82,17 @@ Widget _wrap(ShelfState state, ShelfBook entry) => ShelfScope(
   child: MaterialApp(home: BookDetailScreen(book: entry)),
 );
 
+/// Links live on Book Detail's About tab; a book on the shelf opens on
+/// Progress.
+Future<void> openAbout(WidgetTester tester) async {
+  final about = find.text('About');
+  if (about.evaluate().isEmpty) return;
+  await tester.ensureVisible(about);
+  await tester.pumpAndSettle();
+  await tester.tap(about);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late _SpyLauncher spy;
 
@@ -98,6 +111,8 @@ void main() {
 
       await tester.pumpWidget(_wrap(state, ShelfBook(book: book)));
       await tester.pumpAndSettle();
+
+      await openAbout(tester);
 
       expect(find.text('Preview'), findsOneWidget);
       await tester.ensureVisible(find.text('Preview'));
@@ -122,6 +137,8 @@ void main() {
 
         await tester.pumpWidget(_wrap(state, ShelfBook(book: book)));
         await tester.pumpAndSettle();
+
+        await openAbout(tester);
         await tester.ensureVisible(find.text('Preview'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Preview'));
@@ -140,6 +157,8 @@ void main() {
 
       await tester.pumpWidget(_wrap(state, ShelfBook(book: book)));
       await tester.pumpAndSettle();
+
+      await openAbout(tester);
       await tester.ensureVisible(find.text('Preview'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Preview'));
@@ -160,6 +179,8 @@ void main() {
 
       await tester.pumpWidget(_wrap(state, ShelfBook(book: book)));
       await tester.pumpAndSettle();
+
+      await openAbout(tester);
       await tester.ensureVisible(find.text('Preview'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Preview'));
@@ -193,6 +214,7 @@ void main() {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(_wrap(state, ShelfBook(book: book)));
       await tester.pumpAndSettle();
+      await openAbout(tester);
 
       expect(
         find.bySemanticsLabel(RegExp('More info')),

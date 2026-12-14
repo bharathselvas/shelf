@@ -76,23 +76,29 @@ void main() {
   }
 
   group('starting a session', () {
-    test('records the current page and start time without resetting progress',
-        () async {
-      await build([_entry('b1', currentPage: 120)]);
-      clock.advance(const Duration(hours: 1));
+    test(
+      'records the current page and start time without resetting progress',
+      () async {
+        await build([_entry('b1', currentPage: 120)]);
+        clock.advance(const Duration(hours: 1));
 
-      expect(await state.startReadingSession('b1'), isTrue);
+        expect(await state.startReadingSession('b1'), isTrue);
 
-      final active = state.activeSession;
-      expect(active, isNotNull);
-      expect(active!.bookId, 'b1');
-      expect(active.startPage, 120);
-      expect(active.startedAt, clock.now.toUtc());
-      expect(active.startedAt.isUtc, isTrue);
-      // Progress untouched.
-      expect(state.bookById('b1')!.currentPage, 120);
-      expect(await sessions.recentSessions(), isEmpty, reason: 'nothing recorded yet');
-    });
+        final active = state.activeSession;
+        expect(active, isNotNull);
+        expect(active!.bookId, 'b1');
+        expect(active.startPage, 120);
+        expect(active.startedAt, clock.now.toUtc());
+        expect(active.startedAt.isUtc, isTrue);
+        // Progress untouched.
+        expect(state.bookById('b1')!.currentPage, 120);
+        expect(
+          await sessions.recentSessions(),
+          isEmpty,
+          reason: 'nothing recorded yet',
+        );
+      },
+    );
 
     test('starts at page zero when no progress has been made', () async {
       await build([_entry('b1', currentPage: 0)]);
@@ -100,18 +106,22 @@ void main() {
       expect(state.activeSession!.startPage, 0);
     });
 
-    test('moves a WANT_TO_READ book through the existing legal transition',
-        () async {
-      await build([_entry('b1', status: ReadingStatus.wantToRead)]);
+    test(
+      'moves a WANT_TO_READ book through the existing legal transition',
+      () async {
+        await build([_entry('b1', status: ReadingStatus.wantToRead)]);
 
-      expect(await state.startReadingSession('b1'), isTrue);
+        expect(await state.startReadingSession('b1'), isTrue);
 
-      expect(state.bookById('b1')!.status, ReadingStatus.reading);
-      expect(state.activeSession!.bookId, 'b1');
-    });
+        expect(state.bookById('b1')!.status, ReadingStatus.reading);
+        expect(state.activeSession!.bookId, 'b1');
+      },
+    );
 
     test('refuses a FINISHED book and opens nothing', () async {
-      await build([_entry('b1', status: ReadingStatus.finished, currentPage: 320)]);
+      await build([
+        _entry('b1', status: ReadingStatus.finished, currentPage: 320),
+      ]);
 
       expect(await state.startReadingSession('b1'), isFalse);
       expect(state.activeSession, isNull);
@@ -143,23 +153,25 @@ void main() {
   });
 
   group('only one session at a time', () {
-    test('a second start is refused and the first session is untouched',
-        () async {
-      await build([_entry('b1'), _entry('b2')]);
-      clock.advance(const Duration(minutes: 5));
-      await state.startReadingSession('b1');
-      final first = state.activeSession!;
+    test(
+      'a second start is refused and the first session is untouched',
+      () async {
+        await build([_entry('b1'), _entry('b2')]);
+        clock.advance(const Duration(minutes: 5));
+        await state.startReadingSession('b1');
+        final first = state.activeSession!;
 
-      clock.advance(const Duration(minutes: 10));
-      expect(await state.startReadingSession('b2'), isFalse);
+        clock.advance(const Duration(minutes: 10));
+        expect(await state.startReadingSession('b2'), isFalse);
 
-      // The open session is neither replaced nor silently terminated.
-      expect(state.activeSession, same(first));
-      expect(state.activeSession!.bookId, 'b1');
-      expect(state.activeSession!.startedAt, first.startedAt);
-      expect(state.lastError, isNotNull);
-      expect(await sessions.recentSessions(), isEmpty);
-    });
+        // The open session is neither replaced nor silently terminated.
+        expect(state.activeSession, same(first));
+        expect(state.activeSession!.bookId, 'b1');
+        expect(state.activeSession!.startedAt, first.startedAt);
+        expect(state.lastError, isNotNull);
+        expect(await sessions.recentSessions(), isEmpty);
+      },
+    );
 
     test('the refusal names the book still being read', () async {
       await build([_entry('b1'), _entry('b2')]);
@@ -244,30 +256,35 @@ void main() {
       expect(stored.duration, const Duration(minutes: 12));
     });
 
-    test('moving backwards records zero pages rather than a negative count',
-        () async {
-      await build([_entry('b1', currentPage: 200)]);
-      await state.startReadingSession('b1');
-      clock.advance(const Duration(minutes: 5));
-      await state.updatePage('b1', 150);
+    test(
+      'moving backwards records zero pages rather than a negative count',
+      () async {
+        await build([_entry('b1', currentPage: 200)]);
+        await state.startReadingSession('b1');
+        clock.advance(const Duration(minutes: 5));
+        await state.updatePage('b1', 150);
 
-      expect(await state.endReadingSession(), isTrue);
-      final stored = (await sessions.recentSessions()).single;
-      expect(stored.startPage, 200);
-      expect(stored.endPage, 200);
-      expect(stored.pagesRead, 0);
-    });
+        expect(await state.endReadingSession(), isTrue);
+        final stored = (await sessions.recentSessions()).single;
+        expect(stored.startPage, 200);
+        expect(stored.endPage, 200);
+        expect(stored.pagesRead, 0);
+      },
+    );
 
-    test('a clock that has not advanced still yields a valid session', () async {
-      await build([_entry('b1', currentPage: 10)]);
-      await state.startReadingSession('b1');
-      // Same instant — started and ended without the clock moving.
-      expect(await state.endReadingSession(), isTrue);
+    test(
+      'a clock that has not advanced still yields a valid session',
+      () async {
+        await build([_entry('b1', currentPage: 10)]);
+        await state.startReadingSession('b1');
+        // Same instant — started and ended without the clock moving.
+        expect(await state.endReadingSession(), isTrue);
 
-      final stored = (await sessions.recentSessions()).single;
-      expect(stored.endedAt.isAfter(stored.startedAt), isTrue);
-      expect(stored.duration.inMicroseconds, greaterThanOrEqualTo(1));
-    });
+        final stored = (await sessions.recentSessions()).single;
+        expect(stored.endedAt.isAfter(stored.startedAt), isTrue);
+        expect(stored.duration.inMicroseconds, greaterThanOrEqualTo(1));
+      },
+    );
 
     test('a clock stepped backwards still yields a valid session', () async {
       await build([_entry('b1', currentPage: 10)]);
@@ -317,22 +334,24 @@ void main() {
       expect(stored.single.duration, const Duration(minutes: 25));
     });
 
-    test('records the pages genuinely read when the page count is unknown',
-        () async {
-      // Finishing an unknown-length book snaps progress to 0, so the session
-      // must use the page reached before the transition.
-      await build([_entry('b1', totalPages: null, currentPage: 207)]);
-      await state.startReadingSession('b1');
-      clock.advance(const Duration(minutes: 30));
+    test(
+      'records the pages genuinely read when the page count is unknown',
+      () async {
+        // Finishing an unknown-length book snaps progress to 0, so the session
+        // must use the page reached before the transition.
+        await build([_entry('b1', totalPages: null, currentPage: 207)]);
+        await state.startReadingSession('b1');
+        clock.advance(const Duration(minutes: 30));
 
-      expect(await state.finish('b1'), isTrue);
+        expect(await state.finish('b1'), isTrue);
 
-      final stored = (await sessions.recentSessions()).single;
-      expect(stored.startPage, 207);
-      expect(stored.endPage, 207);
-      expect(stored.pagesRead, 0);
-      expect(state.bookById('b1')!.totalPages, isNull);
-    });
+        final stored = (await sessions.recentSessions()).single;
+        expect(stored.startPage, 207);
+        expect(stored.endPage, 207);
+        expect(stored.pagesRead, 0);
+        expect(state.bookById('b1')!.totalPages, isNull);
+      },
+    );
 
     test('leaves a session on a different book alone', () async {
       await build([_entry('b1'), _entry('b2', currentPage: 50)]);
@@ -384,17 +403,20 @@ void main() {
       expect(state.bookById('b1')!.currentPage, 0);
     });
 
-    test('removing a book drops the open session without recording it', () async {
-      await build([_entry('b1')]);
-      await state.startReadingSession('b1');
+    test(
+      'removing a book drops the open session without recording it',
+      () async {
+        await build([_entry('b1')]);
+        await state.startReadingSession('b1');
 
-      expect(await state.removeBook('b1'), isTrue);
+        expect(await state.removeBook('b1'), isTrue);
 
-      expect(state.activeSession, isNull);
-      expect(await sessions.recentSessions(), isEmpty);
-      // The reader is not stuck: another book can now start a session.
-      expect(state.bookById('b1'), isNull);
-    });
+        expect(state.activeSession, isNull);
+        expect(await sessions.recentSessions(), isEmpty);
+        // The reader is not stuck: another book can now start a session.
+        expect(state.bookById('b1'), isNull);
+      },
+    );
 
     test('removing a different book leaves the session alone', () async {
       await build([_entry('b1'), _entry('b2')]);
@@ -430,10 +452,10 @@ void main() {
       await recordSession('b1', page: 300, minutes: 30);
 
       final b1 = await state.bookHistory('b1');
-      expect(
-        b1.map((s) => (s.startPage, s.endPage, s.pagesRead)),
-        [(200, 300, 100), (100, 200, 100)],
-      );
+      expect(b1.map((s) => (s.startPage, s.endPage, s.pagesRead)), [
+        (200, 300, 100),
+        (100, 200, 100),
+      ]);
       final b2 = await state.bookHistory('b2');
       expect(b2.map((s) => (s.startPage, s.endPage)), [(10, 60)]);
       expect(await state.bookHistory('unknown'), isEmpty);
@@ -450,14 +472,15 @@ void main() {
 
       // Newest session first, regardless of which book it belongs to.
       final recent = await state.recentHistory();
-      expect(
-        recent.map((s) => (s.bookId, s.endPage)),
-        [('b1', 175), ('b2', 80), ('b1', 150)],
-      );
-      expect(
-        (await state.recentHistory(limit: 2)).map((s) => s.endPage),
-        [175, 80],
-      );
+      expect(recent.map((s) => (s.bookId, s.endPage)), [
+        ('b1', 175),
+        ('b2', 80),
+        ('b1', 150),
+      ]);
+      expect((await state.recentHistory(limit: 2)).map((s) => s.endPage), [
+        175,
+        80,
+      ]);
     });
 
     test('date range filters by start instant, inclusive', () async {
@@ -583,10 +606,14 @@ void main() {
         startedAt: startedAt,
         startPage: 0,
       );
-      expect(active.elapsed(startedAt.add(const Duration(minutes: 5))),
-          const Duration(minutes: 5));
-      expect(active.elapsed(startedAt.subtract(const Duration(minutes: 5))),
-          Duration.zero);
+      expect(
+        active.elapsed(startedAt.add(const Duration(minutes: 5))),
+        const Duration(minutes: 5),
+      );
+      expect(
+        active.elapsed(startedAt.subtract(const Duration(minutes: 5))),
+        Duration.zero,
+      );
     });
   });
 }

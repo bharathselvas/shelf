@@ -74,8 +74,9 @@ class ShelfBook {
   bool get isFinished => status == ReadingStatus.finished;
   bool get isWantToRead => status == ReadingStatus.wantToRead;
 
-  String get progressLabel =>
-      totalPages == null ? 'Page $currentPage' : '$currentPage of $totalPages pages ($progressPercentInt%)';
+  String get progressLabel => totalPages == null
+      ? 'Page $currentPage'
+      : '$currentPage of $totalPages pages ($progressPercentInt%)';
 
   /// Same book and status at [page], clamped by the constructor.
   ShelfBook withProgress(int page) =>
@@ -89,10 +90,16 @@ class ShelfBook {
         status: status,
         currentPage: totalPages ?? 0,
       ),
-      ReadingStatus.wantToRead =>
-        ShelfBook(book: book, status: status, currentPage: 0),
-      ReadingStatus.reading =>
-        ShelfBook(book: book, status: status, currentPage: currentPage),
+      ReadingStatus.wantToRead => ShelfBook(
+        book: book,
+        status: status,
+        currentPage: 0,
+      ),
+      ReadingStatus.reading => ShelfBook(
+        book: book,
+        status: status,
+        currentPage: currentPage,
+      ),
     };
   }
 }

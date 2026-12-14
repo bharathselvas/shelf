@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart' show CupertinoButton;
 import 'package:flutter/material.dart';
 
 import '../../../../app/state/shelf_state.dart';
@@ -10,14 +13,19 @@ import '../../../../domain/services/shelf_query.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
 import '../widgets/search_sheet.dart';
-import '../widgets/shelf_tab_bar.dart';
+import '../widgets/manual_book_sheet.dart';
+import '../../../../core/widgets/shelf_large_title_page.dart';
+import '../../../../core/widgets/shelf_segmented.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
+import '../../../../core/platform/haptics.dart';
 
 /// The reader's own library: search, filter, sort and quick actions.
 ///
-/// This is a **local** library view. Adding books comes from Google Books
-/// (see [SearchSheet]); everything on this screen is what the reader has
-/// already saved, so it works with no network at all.
+/// This is a **local** library view. Readers can add a book manually or use
+/// Google Books discovery; everything on this screen works with no network.
 ///
 /// The Figma-inspired layout is preserved — header, status tabs and a 3-up
 /// grid — and the additions (search field, summary counts, sort control,
@@ -45,6 +53,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   int _loadedRevision = -1;
 
+  /// True when the last attempt to read sessions for the recency sorts failed.
+  /// The previous metadata is kept, and the reader is told and offered a retry
+  /// rather than being shown an order built from "no sessions".
+  bool _sortMetadataFailed = false;
+
   @override
   void didUpdateWidget(covariant ShelfScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -63,19 +76,21 @@ class _ShelfScreenState extends State<ShelfScreen> {
   /// Rebuilds the read-order metadata whenever the library or its sessions
   /// change, since "recently read" is not derivable from the shelf alone.
   ///
-  /// A failed read is tolerated rather than propagated: this runs off a build,
-  /// where an escaping exception would be an unhandled async error. The only
-  /// consequence is that the two "recently…" sorts fall back to the shelf's own
-  /// order, which is wrong rather than dishonest — the screen says so rather
-  /// than claiming a reading date it could not verify.
+  /// A failed read is not propagated: this runs off a build, where an
+  /// escaping exception would be an unhandled async error. Instead the last
+  /// good metadata is kept and [_sortMetadataFailed] makes the screen say so,
+  /// with a retry, whenever a "recently…" sort is the active order. A failed
+  /// read is never treated as "this reader has no sessions".
   Future<void> _syncSortMetadata(ShelfState shelf) async {
     if (_loadedRevision == shelf.revision) return;
     _loadedRevision = shelf.revision;
-    List<ReadingSession> sessions;
+    final List<ReadingSession> sessions;
     try {
       sessions = await shelf.allSessions();
     } catch (_) {
-      sessions = const [];
+      if (!mounted) return;
+      setState(() => _sortMetadataFailed = true);
+      return;
     }
     final last = <String, DateTime?>{};
     final finished = <String, DateTime>{};
@@ -96,15 +111,66 @@ class _ShelfScreenState extends State<ShelfScreen> {
     setState(() {
       _lastRead = last;
       _finishedAt = finished;
+      _sortMetadataFailed = false;
     });
   }
 
-  void _openSearch() {
-    showModalBottomSheet(
+  void _retrySortMetadata() {
+    _loadedRevision = -1;
+    unawaited(_syncSortMetadata(ShelfScope.read(context)));
+  }
+
+  Future<void> _openSearch() async {
+    final choice = await showModalBottomSheet<String>(
+      useRootNavigator: true,
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const SearchSheet(),
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.screenPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(AppIcons.pencil),
+                title: const Text('Add manually'),
+                subtitle: const Text('Save a book without internet'),
+                onTap: () => Navigator.pop(context, 'manual'),
+              ),
+              ListTile(
+                leading: const Icon(AppIcons.globe),
+                title: const Text('Search Google Books'),
+                subtitle: const Text('Find public book details online'),
+                onTap: () => Navigator.pop(context, 'search'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'manual') {
+      final title = await showModalBottomSheet<String>(
+        useRootNavigator: true,
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => const ManualBookSheet(),
+      );
+      if (title != null && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$title added to your shelf')));
+      }
+      return;
+    }
+    unawaited(
+      showModalBottomSheet<void>(
+        useRootNavigator: true,
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const SearchSheet(),
+      ),
     );
   }
 
@@ -119,30 +185,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
     setState(() => _query = _query.copyWith(query: ''));
   }
 
-  /// The sort control, shared by both arrangements.
+  /// The Sort bar button.
   Widget _sortControl(BuildContext context) {
     final c = context.c;
-    return Padding(
-      padding: const EdgeInsets.only(right: AppSpacing.screenPadding),
-      child: Semantics(
-        button: true,
-        label: 'Sort shelf, currently ${_query.sort.label}',
-        child: InkWell(
-          onTap: _openSortSheet,
-          borderRadius: BorderRadius.circular(AppRadii.sm),
+    return Semantics(
+      button: true,
+      label: 'Sort shelf, currently ${_query.sort.label}',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: _openSortSheet,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSpacing.minTap),
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                Icon(AppIcons.chevronUpChevronDown, size: 17, color: c.primary),
+                const SizedBox(width: 3),
                 Text(
                   'Sort',
-                  style: AppTextStyles.labelMedium.copyWith(
-                    color: c.inkSecondary,
-                  ),
+                  style: AppTextStyles.bodyLarge.copyWith(color: c.primary),
                 ),
-                const SizedBox(width: 2),
-                Icon(Icons.unfold_more, size: 18, color: c.inkSecondary),
               ],
             ),
           ),
@@ -151,22 +216,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
     );
   }
 
-  /// The width the sort control needs, at the reader's current text scale.
-  ///
-  /// The "Sort" label is measured; the rest of the control is fixed — the
-  /// 2dp gap, the 18dp icon, and 8dp of padding on each side.
-  double _sortWidth(BuildContext context) {
-    final painter = TextPainter(
-      text: TextSpan(text: 'Sort', style: AppTextStyles.labelMedium),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    return painter.width + 2 + 18 + AppSpacing.sm * 2;
-  }
-
   Future<void> _openSortSheet() async {
     final picked = await showModalBottomSheet<ShelfSort>(
+      useRootNavigator: true,
       context: context,
       builder: (_) => _SortSheet(current: _query.sort),
     );
@@ -177,7 +229,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget build(BuildContext context) {
     final c = context.c;
     final shelf = ShelfScope.of(context);
-    _syncSortMetadata(shelf);
+    unawaited(_syncSortMetadata(shelf));
 
     final summary = ShelfSummary.of(shelf.allBooks);
     final searchedBooks = _query.apply(
@@ -190,14 +242,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
         : searchedBooks
               .where((book) => book.book.source == widget.sourceFilter)
               .toList();
-    final tabs = [for (final filter in ShelfFilter.values) filter.label];
-    final compactHeight = MediaQuery.sizeOf(context).height < 600;
 
     final topContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(onAdd: _openSearch),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.sm),
         Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.screenPadding,
@@ -207,13 +256,24 @@ class _ShelfScreenState extends State<ShelfScreen> {
             onChanged: (value) =>
                 setState(() => _query = _query.copyWith(query: value)),
             textInputAction: TextInputAction.search,
+            style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
+            // iOS search field: 36pt, 10pt corners, a quiet grey fill.
             decoration: InputDecoration(
               hintText: 'Search your shelf',
-              prefixIcon: Icon(Icons.search, color: c.inkSecondary),
+              isDense: true,
+              filled: true,
+              fillColor: c.cardMuted,
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              prefixIconConstraints: const BoxConstraints(minWidth: 32),
+              prefixIcon: Icon(
+                AppIcons.search,
+                size: 18,
+                color: c.inkSecondary,
+              ),
               suffixIcon: _query.hasQuery
                   ? IconButton(
                       onPressed: _clearSearch,
-                      icon: const Icon(Icons.close, size: 18),
+                      icon: const Icon(AppIcons.xmark, size: 18),
                       tooltip: 'Clear search',
                     )
                   : null,
@@ -222,6 +282,23 @@ class _ShelfScreenState extends State<ShelfScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         _ShelfSummaryBar(summary: summary, showingCount: books.length),
+        if (_sortMetadataFailed &&
+            (_query.sort == ShelfSort.recentlyRead ||
+                _query.sort == ShelfSort.recentlyFinished)) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenPadding,
+            ),
+            child: LoadFailure(
+              centered: false,
+              message:
+                  'Your reading sessions could not be loaded, so this order '
+                  'may be out of date.',
+              onRetry: _retrySortMetadata,
+            ),
+          ),
+        ],
         if (widget.sourceFilter case final source?) ...[
           const SizedBox(height: AppSpacing.sm),
           Padding(
@@ -245,46 +322,16 @@ class _ShelfScreenState extends State<ShelfScreen> {
           ),
         ],
         const SizedBox(height: AppSpacing.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final tabsWidth =
-                AppSpacing.screenPadding +
-                ShelfTabBar.naturalWidth(context, tabs, _query.filter.index);
-            final sortWidth = _sortWidth(context);
-            const gap = AppSpacing.md;
-            final sideBySide =
-                tabsWidth + gap + sortWidth <= constraints.maxWidth;
-            final sort = _sortControl(context);
-
-            if (sideBySide) {
-              return Row(
-                children: [
-                  Expanded(
-                    child: ShelfTabBar(
-                      tabs: tabs,
-                      selectedIndex: _query.filter.index,
-                      onTabSelected: (i) => _setFilter(ShelfFilter.values[i]),
-                    ),
-                  ),
-                  const SizedBox(width: gap),
-                  sort,
-                ],
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Align(alignment: Alignment.centerRight, child: sort),
-                const SizedBox(height: AppSpacing.xs),
-                ShelfTabBar(
-                  tabs: tabs,
-                  selectedIndex: _query.filter.index,
-                  onTabSelected: (i) => _setFilter(ShelfFilter.values[i]),
-                ),
-              ],
-            );
-          },
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenPadding,
+          ),
+          child: ShelfSegmented<ShelfFilter>(
+            values: ShelfFilter.values,
+            labelOf: (filter) => filter.label,
+            selected: _query.filter,
+            onChanged: _setFilter,
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
       ],
@@ -297,82 +344,86 @@ class _ShelfScreenState extends State<ShelfScreen> {
           maxWidth: 1040,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 900
-                  ? 5
-                  : constraints.maxWidth >= 600
-                  ? 4
-                  : 3;
+              // Large text takes a column away so titles stay legible.
+              final largeText = MediaQuery.textScalerOf(context).scale(10) > 15;
+              final columns =
+                  (constraints.maxWidth >= 900
+                      ? 5
+                      : constraints.maxWidth >= 600
+                      ? 4
+                      : 3) -
+                  (largeText ? 1 : 0);
+              const spacing = AppSpacing.md;
+              final columnWidth =
+                  (constraints.maxWidth -
+                      AppSpacing.screenPadding * 2 -
+                      spacing * (columns - 1)) /
+                  columns;
               final gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                childAspectRatio: 0.55,
-                crossAxisSpacing: AppSpacing.md,
+                mainAxisExtent: BookGridCard.heightFor(context, columnWidth),
+                crossAxisSpacing: spacing,
                 mainAxisSpacing: AppSpacing.lg,
               );
 
-              if (compactHeight) {
-                return CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(child: topContent),
-                    if (books.isEmpty)
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: _EmptyState(
-                          query: _query,
-                          shelfIsEmpty: shelf.bookCount == 0,
-                          sourceFilter: widget.sourceFilter,
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.screenPadding,
-                          0,
-                          AppSpacing.screenPadding,
-                          AppSpacing.xxxl,
-                        ),
-                        sliver: SliverGrid(
-                          gridDelegate: gridDelegate,
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) => BookGridCard(
-                              book: books[index],
-                              onTap: () => _openBook(books[index]),
-                              onAction: _performAction,
+              // One scroll view at every height: the header scrolls with the
+              // grid, so larger text or an inline notice can never squeeze
+              // the grid out of a fixed column.
+              return CustomScrollView(
+                slivers: [
+                  ShelfSliverNavBar(
+                    title: 'Your shelf',
+                    showBorder: false,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _sortControl(context),
+                        Tooltip(
+                          message: 'Add a book',
+                          child: CupertinoButton(
+                            onPressed: _openSearch,
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size.square(AppSpacing.minTap),
+                            child: Icon(
+                              AppIcons.add,
+                              size: 26,
+                              color: c.primary,
                             ),
-                            childCount: books.length,
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SliverToBoxAdapter(child: topContent),
+                  if (books.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _EmptyState(
+                        query: _query,
+                        shelfIsEmpty: shelf.bookCount == 0,
+                        sourceFilter: widget.sourceFilter,
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenPadding,
+                        0,
+                        AppSpacing.screenPadding,
+                        AppSpacing.xxxl,
+                      ),
+                      sliver: SliverGrid(
+                        gridDelegate: gridDelegate,
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) => BookGridCard(
+                            book: books[index],
+                            onTap: () => _openBook(books[index]),
+                            onAction: _performAction,
+                          ),
+                          childCount: books.length,
                         ),
                       ),
-                  ],
-                );
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  topContent,
-                  Expanded(
-                    child: books.isEmpty
-                        ? _EmptyState(
-                            query: _query,
-                            shelfIsEmpty: shelf.bookCount == 0,
-                            sourceFilter: widget.sourceFilter,
-                          )
-                        : GridView.builder(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.screenPadding,
-                              0,
-                              AppSpacing.screenPadding,
-                              AppSpacing.xxxl,
-                            ),
-                            gridDelegate: gridDelegate,
-                            itemCount: books.length,
-                            itemBuilder: (context, index) => BookGridCard(
-                              book: books[index],
-                              onTap: () => _openBook(books[index]),
-                              onAction: _performAction,
-                            ),
-                          ),
-                  ),
+                    ),
                 ],
               );
             },
@@ -411,6 +462,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
         _report(ok, ok ? 'Now reading $title' : shelf.lastFailureMessage);
       case 'finish':
         final ok = await shelf.finish(book.id);
+        if (ok) Haptics.success();
         _report(ok, ok ? 'Finished $title' : shelf.lastFailureMessage);
       case 'wantToRead':
         final ok = await shelf.moveToWantToRead(book.id);
@@ -440,94 +492,39 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   Future<bool> _confirmRemove(ShelfBook book) async {
-    final c = context.c;
     final shelf = ShelfScope.read(context);
     // The session count is read first, so the confirmation can say exactly what
     // removing the book will also remove rather than a vague "and its data".
     // A failed read only costs the reader that extra detail: the rows still go
     // with the book through `ON DELETE CASCADE`, so the count is a courtesy,
     // not the thing being confirmed.
-    List<ReadingSession> sessions;
+    List<ReadingSession>? sessions;
     try {
       sessions = await shelf.bookHistory(book.id);
     } catch (_) {
-      sessions = const [];
+      // The database will still cascade-delete the history. Do not claim that
+      // there are no sessions merely because their count could not be read.
+      sessions = null;
     }
     if (!mounted) return false;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove this book?'),
-        content: Text(
+    final confirmed = await showShelfConfirm(
+      context,
+      title: 'Remove this book?',
+      message:
           '${book.title} will be removed from your shelf'
-          '${sessions.isEmpty ? '' : ', along with ${sessions.length} '
-                    'recorded ${sessions.length == 1 ? 'session' : 'sessions'}'}.',
-          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: TextButton.styleFrom(foregroundColor: c.danger),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+          '${sessions == null
+              ? ', along with its reading history and private content.'
+              : sessions.isEmpty
+              ? '.'
+              : ', along with ${sessions.length} recorded '
+                    '${sessions.length == 1 ? 'session' : 'sessions'} and its private content.'}',
+      confirmLabel: 'Remove',
     );
     return confirmed == true;
   }
 }
 
 /// Header row: title and the add-book control.
-class _Header extends StatelessWidget {
-  final VoidCallback onAdd;
-
-  const _Header({required this.onAdd});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.screenPadding,
-        AppSpacing.xl,
-        AppSpacing.screenPadding,
-        0,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Your shelf',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.headlineLarge.copyWith(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: c.ink,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          IconButton(
-            onPressed: onAdd,
-            tooltip: 'Add a book',
-            style: IconButton.styleFrom(
-              backgroundColor: c.primaryContainer,
-              foregroundColor: c.onPrimaryContainer,
-              minimumSize: const Size(48, 48),
-            ),
-            icon: const Icon(Icons.add, size: 20),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// The four real counts, plus how many of the library are currently on screen.
 ///
 /// The "showing N" line only appears when the grid is not showing everything,
@@ -571,12 +568,17 @@ class _ShelfSummaryBar extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        item.$1,
-                        maxLines: 1,
-                        style: AppTextStyles.labelSmall.copyWith(
-                          color: c.inkTertiary,
-                          fontSize: 9,
+                      // Scales down rather than clipping "READIN" at large
+                      // text sizes.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          item.$1,
+                          maxLines: 1,
+                          style: AppTextStyles.labelSmall.copyWith(
+                            color: c.inkTertiary,
+                            fontSize: 9,
+                          ),
                         ),
                       ),
                     ],
@@ -611,46 +613,50 @@ class _SortSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    // Scrolls: a modal sheet is capped at 9/16 of the screen, which six rows
+    // exceed on a landscape phone or at large text sizes.
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.screenPadding,
-              AppSpacing.xl,
-              AppSpacing.screenPadding,
-              AppSpacing.sm,
-            ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Sort by',
-                style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenPadding,
+                AppSpacing.xl,
+                AppSpacing.screenPadding,
+                AppSpacing.sm,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Sort by',
+                  style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
+                ),
               ),
             ),
-          ),
-          // A plain list of selectable rows rather than RadioListTile: the
-          // group-value API it needs is deprecated, and this is the same
-          // affordance without the churn.
-          for (final sort in ShelfSort.values)
-            ListTile(
-              onTap: () => Navigator.pop(context, sort),
-              selected: sort == current,
-              leading: Icon(
-                sort == current
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                size: 20,
-                color: sort == current ? c.primary : c.inkTertiary,
+            // A plain list of selectable rows rather than RadioListTile: the
+            // group-value API it needs is deprecated, and this is the same
+            // affordance without the churn.
+            for (final sort in ShelfSort.values)
+              ListTile(
+                onTap: () => Navigator.pop(context, sort),
+                selected: sort == current,
+                leading: Icon(
+                  sort == current
+                      ? AppIcons.checkmarkCircleFill
+                      : AppIcons.circle,
+                  size: 20,
+                  color: sort == current ? c.primary : c.inkTertiary,
+                ),
+                title: Text(
+                  sort.label,
+                  style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
+                ),
               ),
-              title: Text(
-                sort.label,
-                style: AppTextStyles.bodyLarge.copyWith(color: c.ink),
-              ),
-            ),
-          const SizedBox(height: AppSpacing.md),
-        ],
+            const SizedBox(height: AppSpacing.md),
+          ],
+        ),
       ),
     );
   }
@@ -680,7 +686,7 @@ class _EmptyState extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.auto_stories_outlined, size: 56, color: c.navInactive),
+              Icon(AppIcons.book, size: 56, color: c.navInactive),
               const SizedBox(height: AppSpacing.lg),
               Text(
                 'Your shelf is empty',
@@ -708,7 +714,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              searching ? Icons.search_off : Icons.book_outlined,
+              searching ? AppIcons.search : AppIcons.book,
               size: 56,
               color: c.navInactive,
             ),

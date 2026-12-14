@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+
+import '../../../../core/constants/app_spacing.dart';
+
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The "Ended on page — [−] 221 [+]" row on the home screen.
 /// Matches the Figma stepper component exactly.
@@ -10,12 +14,16 @@ class PageStepperWidget extends StatelessWidget {
   final VoidCallback onDecrement;
   final VoidCallback onIncrement;
 
+  /// When given, tapping the number lets the reader type a page.
+  final VoidCallback? onTapValue;
+
   const PageStepperWidget({
     super.key,
     required this.label,
     required this.currentPage,
     required this.onDecrement,
     required this.onIncrement,
+    this.onTapValue,
   });
 
   @override
@@ -24,8 +32,8 @@ class PageStepperWidget extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(12),
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadii.card),
       ),
       child: Row(
         children: [
@@ -43,18 +51,31 @@ class PageStepperWidget extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          _StepButton(icon: Icons.remove, onTap: onDecrement),
+          _StepButton(icon: AppIcons.minus, onTap: onDecrement),
           const SizedBox(width: 16),
-          Text(
-            '$currentPage',
-            maxLines: 1,
-            style: AppTextStyles.headlineSmall.copyWith(
-              color: c.ink,
-              fontWeight: FontWeight.w600,
+          Semantics(
+            button: onTapValue != null,
+            label: '$label, $currentPage',
+            hint: onTapValue == null ? null : 'Type a page',
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: onTapValue,
+              child: Text(
+                '$currentPage',
+                maxLines: 1,
+                style: AppTextStyles.headlineSmall.copyWith(
+                  color: onTapValue == null ? c.ink : c.primary,
+                  fontWeight: FontWeight.w600,
+                  decoration: onTapValue == null
+                      ? null
+                      : TextDecoration.underline,
+                  decorationColor: c.primary.withValues(alpha: 0.4),
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 16),
-          _StepButton(icon: Icons.add, onTap: onIncrement),
+          _StepButton(icon: AppIcons.add, onTap: onIncrement),
         ],
       ),
     );
@@ -73,7 +94,7 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final isDecrement = icon == Icons.remove;
+    final isDecrement = icon == AppIcons.minus;
     return Semantics(
       button: true,
       label: isDecrement ? 'Previous page' : 'Next page',
@@ -85,11 +106,12 @@ class _StepButton extends StatelessWidget {
         icon: Container(
           width: 32,
           height: 32,
+          // iOS stepper half: a quiet filled pill with a tinted glyph.
           decoration: BoxDecoration(
-            border: Border.all(color: c.border),
-            borderRadius: BorderRadius.circular(8),
+            color: c.cardMuted,
+            borderRadius: BorderRadius.circular(AppRadii.sm),
           ),
-          child: Icon(icon, size: 18, color: c.ink),
+          child: Icon(icon, size: 18, color: c.primary),
         ),
       ),
     );

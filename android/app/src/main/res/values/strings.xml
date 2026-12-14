@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_widget_description">Your current book, today\'s reading and your streak.</string>
+    <string name="quote_widget_description">A saved quote each day, from your books or your own words.</string>
+</resources>

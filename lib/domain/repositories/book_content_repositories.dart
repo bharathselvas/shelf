@@ -64,7 +64,11 @@ abstract class BookQuoteRepository {
 
   Future<List<PersonalQuote>> allPersonalQuotes();
 
+  Future<PersonalQuote?> getPersonalQuote(String id);
+
   Future<void> addPersonalQuote(PersonalQuote quote);
+
+  Future<bool> updatePersonalQuote(PersonalQuote quote);
 
   Future<bool> deletePersonalQuote(String id);
 

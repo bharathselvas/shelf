@@ -1,27 +1,38 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../core/images/artwork_backdrop.dart';
+import '../../../../core/platform/share_origin.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/book_extras.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../../../shared/presentation/widgets/load_failure.dart';
+import '../share/quote_card_renderer.dart';
+import '../../../../core/platform/haptics.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
+import '../../../../core/widgets/shelf_segmented.dart';
 
 /// A library-wide home for the lines a reader wants to keep.
 ///
 /// Quotes stay in SQLite. Book quotes retain their source; personal quotes are
 /// separate reader-created entries.
 class QuotesScreen extends StatefulWidget {
-  const QuotesScreen({super.key});
+  const QuotesScreen({super.key, @visibleForTesting this.shuffleSeed});
+
+  /// Fixes the first shuffle order, so screenshots are reproducible.
+  final int? shuffleSeed;
 
   @override
   State<QuotesScreen> createState() => _QuotesScreenState();
@@ -32,8 +43,10 @@ class _QuotesScreenState extends State<QuotesScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   int _seenRevision = -1;
-  int _shuffleSeed = Random().nextInt(1 << 32);
-  _QuoteArrangement _arrangement = _QuoteArrangement.shuffle;
+  late int _shuffleSeed = widget.shuffleSeed ?? Random().nextInt(1 << 32);
+  _QuoteArrangement _arrangement = _QuoteArrangement.byBook;
+  _QuoteSort _sort = _QuoteSort.alpha;
+  bool _ascending = true;
   bool _favoritesOnly = false;
   bool _searchOpen = false;
   String? _selectedBookKey;
@@ -46,19 +59,17 @@ class _QuotesScreenState extends State<QuotesScreen> {
 
   Future<List<_SavedQuote>> _load() async {
     final shelf = ShelfScope.read(context);
-    final bookQuotes = await Future.wait(
-      shelf.allBooks.map((book) async {
-        final content = await shelf.bookContent(book.id);
-        return content.quotes
-            .map((quote) => _SavedQuote.fromBook(book, quote))
-            .toList();
-      }),
-    );
-    final personalQuotes =
-        await shelf.quoteRepository?.allPersonalQuotes() ??
-        const <PersonalQuote>[];
+    // Two reads for the whole collection, rather than four per book.
+    final results = await Future.wait([
+      shelf.allQuotes(),
+      shelf.allPersonalQuotes(),
+    ]);
+    final bookQuotes = results[0] as List<Quote>;
+    final personalQuotes = results[1] as List<PersonalQuote>;
     return [
-      ...bookQuotes.expand((group) => group),
+      for (final quote in bookQuotes)
+        if (shelf.bookById(quote.bookId) case final book?)
+          _SavedQuote.fromBook(book, quote),
       ...personalQuotes.map(_SavedQuote.fromPersonal),
     ];
   }
@@ -113,7 +124,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
               );
             }
             if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: CircularProgressIndicator.adaptive());
             }
 
             final query = _searchController.text.trim().toLowerCase();
@@ -130,12 +141,19 @@ class _QuotesScreenState extends State<QuotesScreen> {
             if (_arrangement == _QuoteArrangement.shuffle) {
               matchingQuotes.shuffle(Random(_shuffleSeed));
             } else {
-              matchingQuotes.sort(_byBook);
+              matchingQuotes.sort(
+                _ordered(_sort == _QuoteSort.alpha ? _byText : _byDate),
+              );
             }
-            final groups = _quoteGroups(matchingQuotes);
+            // Personal keeps its place even when empty, unless the reader is
+            // narrowing the collection down.
+            final groups = _quoteGroups(
+              matchingQuotes,
+              keepPersonal: query.isEmpty && !_favoritesOnly,
+            );
             _QuoteGroup? selectedGroup;
             if (_selectedBookKey != null) {
-              for (final group in _quoteGroups(allQuotes)) {
+              for (final group in _quoteGroups(allQuotes, keepPersonal: true)) {
                 if (group.key == _selectedBookKey) {
                   selectedGroup = group;
                   break;
@@ -159,7 +177,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
                     AppSpacing.screenPadding,
                     AppSpacing.xxl,
                     AppSpacing.screenPadding,
-                    AppSpacing.xxxl,
+                    0,
                   ),
                   sliver: SliverToBoxAdapter(
                     child: Column(
@@ -177,6 +195,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
                           onToggleFavorites: () =>
                               setState(() => _favoritesOnly = !_favoritesOnly),
                           onToggleSearch: _toggleSearch,
+                          onSort: _chooseSort,
                           onAddPersonal: _addPersonalQuote,
                         ),
                         AnimatedSize(
@@ -196,7 +215,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
                                     decoration: InputDecoration(
                                       hintText: 'Search quotes or books',
                                       prefixIcon: Icon(
-                                        Icons.search_rounded,
+                                        AppIcons.search,
                                         color: context.c.inkSecondary,
                                       ),
                                       suffixIcon: _searchController.text.isEmpty
@@ -208,24 +227,27 @@ class _QuotesScreenState extends State<QuotesScreen> {
                                                 _searchFocusNode.requestFocus();
                                               },
                                               tooltip: 'Clear search',
-                                              icon: const Icon(Icons.close),
+                                              icon: const Icon(AppIcons.xmark),
                                             ),
                                     ),
                                   ),
                                 )
                               : const SizedBox.shrink(),
                         ),
-                        const SizedBox(height: AppSpacing.md),
-                        _QuoteArrangementToggle(
-                          selected: _arrangement,
-                          onChanged: (arrangement) => setState(() {
-                            _arrangement = arrangement;
-                            _selectedBookKey = null;
-                            if (arrangement == _QuoteArrangement.shuffle) {
-                              _shuffleSeed = Random().nextInt(1 << 32);
-                            }
-                          }),
-                        ),
+                        // Inside Personal or a book the tabs have no job; Back
+                        // returns to them.
+                        if (selectedGroup == null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _QuoteArrangementToggle(
+                            selected: _arrangement,
+                            onChanged: (arrangement) => setState(() {
+                              _arrangement = arrangement;
+                              if (arrangement == _QuoteArrangement.shuffle) {
+                                _shuffleSeed = Random().nextInt(1 << 32);
+                              }
+                            }),
+                          ),
+                        ],
                         const SizedBox(height: AppSpacing.lg),
                       ],
                     ),
@@ -257,23 +279,45 @@ class _QuotesScreenState extends State<QuotesScreen> {
                       AppSpacing.screenPadding,
                       AppSpacing.xxxl,
                     ),
-                    sliver: SliverGrid(
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            childAspectRatio: 0.62,
-                            crossAxisSpacing: AppSpacing.sm,
-                            mainAxisSpacing: AppSpacing.lg,
+                    sliver: SliverLayoutBuilder(
+                      builder: (context, constraints) {
+                        // Each cover fills its column at a book's 2:3, and
+                        // the row is that tall plus the three lines of
+                        // text under it at the reader's text size.
+                        const columns = 3;
+                        const gap = AppSpacing.md;
+                        final cellWidth =
+                            (constraints.crossAxisExtent -
+                                gap * (columns - 1)) /
+                            columns;
+                        final scaler = MediaQuery.textScalerOf(context);
+                        final text =
+                            scaler.scale(AppTextStyles.labelMedium.fontSize!) *
+                                1.4 +
+                            scaler.scale(AppTextStyles.caption.fontSize!) *
+                                1.3 *
+                                2 +
+                            AppSpacing.sm +
+                            AppSpacing.xs;
+                        return SliverGrid(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                mainAxisExtent: cellWidth * 1.5 + text,
+                                crossAxisSpacing: gap,
+                                mainAxisSpacing: AppSpacing.lg,
+                              ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _QuoteBookCollectionCard(
+                              group: groups[index],
+                              onTap: () => setState(
+                                () => _selectedBookKey = groups[index].key,
+                              ),
+                            ),
+                            childCount: groups.length,
                           ),
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) => _QuoteBookCollectionCard(
-                          group: groups[index],
-                          onTap: () => setState(
-                            () => _selectedBookKey = groups[index].key,
-                          ),
-                        ),
-                        childCount: groups.length,
-                      ),
+                        );
+                      },
                     ),
                   )
                 else
@@ -290,7 +334,15 @@ class _QuotesScreenState extends State<QuotesScreen> {
                           const SizedBox(height: AppSpacing.sm),
                       itemBuilder: (_, index) => _quoteCard(
                         quotes[index],
-                        showBook: _arrangement == _QuoteArrangement.shuffle,
+                        // Inside Personal, a signed quote still shows its author.
+                        showBook:
+                            _arrangement == _QuoteArrangement.shuffle ||
+                            (quotes[index].personal != null &&
+                                shelf
+                                    .authorForPersonalQuote(
+                                      quotes[index].quote.id,
+                                    )
+                                    .isNotEmpty),
                       ),
                     ),
                   ),
@@ -302,30 +354,60 @@ class _QuotesScreenState extends State<QuotesScreen> {
     );
   }
 
-  List<_QuoteGroup> _quoteGroups(List<_SavedQuote> quotes) {
+  List<_QuoteGroup> _quoteGroups(
+    List<_SavedQuote> quotes, {
+    required bool keepPersonal,
+  }) {
     final groups = <String, List<_SavedQuote>>{};
     for (final quote in quotes) {
       final key = quote.book?.id ?? 'personal';
       groups.putIfAbsent(key, () => []).add(quote);
     }
+    if (keepPersonal) groups.putIfAbsent('personal', () => []);
+    String title(String key) => groups[key]!.first.book!.title.toLowerCase();
     final keys = groups.keys.toList()
       ..sort((a, b) {
-        if (a == 'personal') return 1;
-        if (b == 'personal') return -1;
-        return groups[a]!.first.book!.title.compareTo(
-          groups[b]!.first.book!.title,
-        );
+        if (a == 'personal') return -1;
+        if (b == 'personal') return 1;
+        return title(a).compareTo(title(b));
       });
     return [
       for (final key in keys) _QuoteGroup(key: key, quotes: groups[key]!),
     ];
   }
 
-  int _byBook(_SavedQuote a, _SavedQuote b) {
-    final titleA = a.book?.title ?? 'Personal';
-    final titleB = b.book?.title ?? 'Personal';
-    final byTitle = titleA.compareTo(titleB);
-    return byTitle != 0 ? byTitle : a.quote.text.compareTo(b.quote.text);
+  int _byText(_SavedQuote a, _SavedQuote b) =>
+      a.quote.text.toLowerCase().compareTo(b.quote.text.toLowerCase());
+
+  int _byDate(_SavedQuote a, _SavedQuote b) {
+    final byDate = a.quote.createdAt.compareTo(b.quote.createdAt);
+    return byDate != 0 ? byDate : _byText(a, b);
+  }
+
+  Comparator<_SavedQuote> _ordered(Comparator<_SavedQuote> compare) =>
+      _ascending ? compare : (a, b) => compare(b, a);
+
+  Future<void> _chooseSort() async {
+    final chosen = await showShelfActions<_QuoteSort>(
+      context,
+      title: 'Sort quotes',
+      message: 'Choose the current order again to reverse it.',
+      actions: [
+        for (final sort in _QuoteSort.values)
+          ShelfAction(
+            sort,
+            sort == _sort
+                ? '${sort.label} ${_ascending ? '↑' : '↓'}'
+                : sort.label,
+          ),
+      ],
+    );
+    if (chosen == null || !mounted) return;
+    Haptics.selection();
+    setState(() {
+      _ascending = chosen != _sort || !_ascending;
+      _sort = chosen;
+    });
   }
 
   Widget _quoteCard(_SavedQuote quote, {required bool showBook}) =>
@@ -334,13 +416,13 @@ class _QuotesScreenState extends State<QuotesScreen> {
         showBook: showBook,
         onTap: () => _openQuote(quote),
         onFavorite: () => _toggleFavorite(quote),
-        onDelete: quote.personal == null
-            ? null
-            : () => _deletePersonalQuote(quote),
+        onEdit: () => _editQuote(quote),
+        onDelete: () => _deleteQuote(quote),
       );
 
   Future<void> _addPersonalQuote() async {
     final created = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => const _PersonalQuoteSheet(),
@@ -364,27 +446,29 @@ class _QuotesScreenState extends State<QuotesScreen> {
     }
   }
 
-  Future<void> _deletePersonalQuote(_SavedQuote saved) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _editQuote(_SavedQuote saved) async {
+    final edited = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete personal quote?'),
-        content: const Text('This removes the quote from your collection.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      builder: (_) => _QuoteEditorSheet(saved: saved),
+    );
+    if (edited == true) _reload();
+  }
+
+  Future<void> _deleteQuote(_SavedQuote saved) async {
+    final personal = saved.personal != null;
+    final confirmed = await showShelfConfirm(
+      context,
+      title: personal ? 'Delete personal quote?' : 'Delete saved quote?',
+      message: 'This removes the quote from your collection.',
+      confirmLabel: 'Delete',
     );
     if (confirmed != true || !mounted) return;
     final shelf = ShelfScope.read(context);
-    final ok = await shelf.deletePersonalQuote(saved.quote.id);
+    final ok = personal
+        ? await shelf.deletePersonalQuote(saved.quote.id)
+        : await shelf.deleteQuote(saved.quote.id);
     if (!mounted) return;
     if (ok) {
       _reload();
@@ -402,16 +486,63 @@ class _QuotesScreenState extends State<QuotesScreen> {
 
   Future<void> _openQuote(_SavedQuote quote) async {
     await showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
-      builder: (_) => _QuoteStudioSheet(saved: quote),
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.96,
+        child: _QuoteStudioSheet(saved: quote),
+      ),
     );
   }
 }
 
+/// Opens the share sheet for one quote — from Home's quote of the day, say.
+/// [book] is null for a personal quote.
+Future<void> showQuoteShareSheet(
+  BuildContext context, {
+  required Quote quote,
+  ShelfBook? book,
+}) {
+  final saved = book == null
+      ? _SavedQuote.fromPersonal(
+          PersonalQuote(
+            id: quote.id,
+            text: quote.text,
+            isFavorite: quote.isFavorite,
+            createdAt: quote.createdAt,
+            updatedAt: quote.updatedAt,
+          ),
+        )
+      : _SavedQuote.fromBook(book, quote);
+  return showModalBottomSheet<void>(
+    useRootNavigator: true,
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => FractionallySizedBox(
+      heightFactor: 0.96,
+      child: _QuoteStudioSheet(saved: saved),
+    ),
+  );
+}
+
+/// The order of the quotes inside Personal or a book.
+enum _QuoteSort {
+  alpha('A–Z'),
+  date('Date added');
+
+  const _QuoteSort(this.label);
+
+  final String label;
+}
+
 enum _QuoteArrangement {
-  shuffle('Shuffle'),
-  byBook('By book');
+  byBook('By book'),
+  shuffle('Shuffle');
 
   const _QuoteArrangement(this.label);
 
@@ -429,88 +560,12 @@ class _QuoteArrangementToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xs),
-      decoration: BoxDecoration(
-        color: c.cardMuted,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: c.border),
-      ),
-      child: Row(
-        children: [
-          for (final arrangement in _QuoteArrangement.values)
-            Expanded(
-              child: _ArrangementButton(
-                arrangement: arrangement,
-                selected: selected == arrangement,
-                onPressed: () => onChanged(arrangement),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ArrangementButton extends StatelessWidget {
-  const _ArrangementButton({
-    required this.arrangement,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final _QuoteArrangement arrangement;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final icon = arrangement == _QuoteArrangement.shuffle
-        ? Icons.shuffle_rounded
-        : Icons.menu_book_rounded;
-    return Semantics(
+    return ShelfSegmented<_QuoteArrangement>(
+      values: _QuoteArrangement.values,
+      proportional: false,
       selected: selected,
-      child: TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-          foregroundColor: selected ? c.onPrimaryContainer : c.inkSecondary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.pill),
-          ),
-          overlayColor: Colors.transparent,
-          splashFactory: NoSplash.splashFactory,
-        ),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          decoration: BoxDecoration(
-            color: selected ? c.primaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadii.pill),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18),
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
-                child: Text(
-                  arrangement.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.labelMedium.copyWith(
-                    color: selected ? c.onPrimaryContainer : c.inkSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      onChanged: onChanged,
+      labelOf: (arrangement) => arrangement.label,
     );
   }
 }
@@ -543,7 +598,8 @@ class _QuoteGroup {
   final String key;
   final List<_SavedQuote> quotes;
 
-  _SavedQuote get first => quotes.first;
+  /// Null for Personal.
+  ShelfBook? get book => quotes.isEmpty ? null : quotes.first.book;
 }
 
 class _CollectionHeader extends StatelessWidget {
@@ -557,6 +613,7 @@ class _CollectionHeader extends StatelessWidget {
     required this.onToggleFavorites,
     required this.onToggleSearch,
     required this.onAddPersonal,
+    required this.onSort,
   });
 
   final int count;
@@ -568,6 +625,7 @@ class _CollectionHeader extends StatelessWidget {
   final VoidCallback onToggleFavorites;
   final VoidCallback onToggleSearch;
   final VoidCallback onAddPersonal;
+  final VoidCallback onSort;
 
   @override
   Widget build(BuildContext context) {
@@ -594,9 +652,7 @@ class _CollectionHeader extends StatelessWidget {
                   ? 'Show all quotes'
                   : 'Show favorite quotes',
               icon: Icon(
-                favoritesOnly
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
+                favoritesOnly ? AppIcons.heartFill : AppIcons.heart,
                 color: favoritesOnly ? c.primary : c.inkSecondary,
               ),
             ),
@@ -604,14 +660,14 @@ class _CollectionHeader extends StatelessWidget {
               onPressed: onToggleSearch,
               tooltip: searchOpen ? 'Close quote search' : 'Search quotes',
               icon: Icon(
-                searchOpen ? Icons.close_rounded : Icons.search_rounded,
+                searchOpen ? AppIcons.xmark : AppIcons.search,
                 color: searchOpen ? c.primary : c.inkSecondary,
               ),
             ),
             IconButton(
               onPressed: onAddPersonal,
               tooltip: 'Create a personal quote',
-              icon: Icon(Icons.add_rounded, color: c.primary),
+              icon: Icon(AppIcons.add, color: c.primary),
             ),
           ],
         ),
@@ -632,6 +688,7 @@ class _CollectionHeader extends StatelessWidget {
           _SelectedQuoteGroupHeading(
             group: selectedGroup!,
             onBack: onBackToBooks!,
+            onSort: onSort,
           ),
         ],
       ],
@@ -640,21 +697,26 @@ class _CollectionHeader extends StatelessWidget {
 }
 
 class _SelectedQuoteGroupHeading extends StatelessWidget {
-  const _SelectedQuoteGroupHeading({required this.group, required this.onBack});
+  const _SelectedQuoteGroupHeading({
+    required this.group,
+    required this.onBack,
+    required this.onSort,
+  });
 
   final _QuoteGroup group;
   final VoidCallback onBack;
+  final VoidCallback onSort;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final book = group.first.book;
+    final book = group.book;
     return Row(
       children: [
         IconButton(
           onPressed: onBack,
           tooltip: 'Back to books',
-          icon: const Icon(Icons.arrow_back_rounded),
+          icon: const Icon(AppIcons.back),
         ),
         if (book != null) ...[
           SizedBox(
@@ -683,7 +745,7 @@ class _SelectedQuoteGroupHeading extends StatelessWidget {
             ),
           ),
         ] else ...[
-          Icon(Icons.edit_note_rounded, color: c.primary),
+          Icon(AppIcons.squarePencil, color: c.primary),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
@@ -692,6 +754,11 @@ class _SelectedQuoteGroupHeading extends StatelessWidget {
             ),
           ),
         ],
+        IconButton(
+          onPressed: onSort,
+          tooltip: 'Sort quotes',
+          icon: Icon(AppIcons.chevronUpChevronDown, color: context.c.primary),
+        ),
       ],
     );
   }
@@ -706,7 +773,7 @@ class _QuoteBookCollectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final book = group.first.book;
+    final book = group.book;
     final label = book == null ? 'Personal' : '${book.title} by ${book.author}';
     return Semantics(
       button: true,
@@ -719,25 +786,82 @@ class _QuoteBookCollectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: book == null
-                  ? Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: c.coverPalette.first,
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // The personal collection is drawn as a book of its own:
+                  // the same shape and corners as the covers beside it.
+                  book == null
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: c.coverPalette.first,
+                            ),
+                            borderRadius: BorderRadius.circular(AppRadii.cover),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                AppIcons.squarePencil,
+                                size: 34,
+                                color: c.coverFallbackInk,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                'Personal',
+                                textScaler: TextScaler.noScaling,
+                                style: AppTextStyles.labelMedium.copyWith(
+                                  color: c.coverFallbackInkMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : BookCoverWidget(book: book.book),
+                  PositionedDirectional(
+                    top: AppSpacing.xs,
+                    end: AppSpacing.xs,
+                    child: ExcludeSemantics(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: c.artworkScrim.last,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
                         ),
-                        borderRadius: BorderRadius.circular(AppRadii.lg),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                AppIcons.quoteBubbleFill,
+                                size: 11,
+                                color: c.onArtwork,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${group.quotes.length}',
+                                style: AppTextStyles.labelSmall.copyWith(
+                                  color: c.onArtwork,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        Icons.edit_note_rounded,
-                        size: 40,
-                        color: c.coverFallbackInk,
-                      ),
-                    )
-                  : BookCoverWidget(book: book.book),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
@@ -750,7 +874,10 @@ class _QuoteBookCollectionCard extends StatelessWidget {
               ),
             ),
             Text(
-              book?.author ?? 'Your own lines',
+              book?.author ??
+                  (ShelfScope.of(context).personalQuoteAuthor.isEmpty
+                      ? 'Your own lines'
+                      : ShelfScope.of(context).personalQuoteAuthor),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
@@ -792,7 +919,7 @@ class _EmptyQuotes extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.format_quote_rounded, size: 32, color: c.primary),
+              Icon(AppIcons.quoteBubbleFill, size: 32, color: c.primary),
               const SizedBox(height: AppSpacing.md),
               Text(
                 'Save a line worth returning to',
@@ -808,7 +935,7 @@ class _EmptyQuotes extends StatelessWidget {
               const SizedBox(height: AppSpacing.md),
               OutlinedButton.icon(
                 onPressed: onCreate,
-                icon: const Icon(Icons.add_rounded),
+                icon: const Icon(AppIcons.add),
                 label: const Text('Add personal quote'),
               ),
             ],
@@ -833,7 +960,7 @@ class _NoQuoteMatches extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.search_off_rounded, size: 32, color: c.inkTertiary),
+            Icon(AppIcons.search, size: 32, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
             Text(
               'No quotes match your search.',
@@ -858,19 +985,24 @@ class _QuoteLibraryCard extends StatelessWidget {
     required this.showBook,
     required this.onTap,
     required this.onFavorite,
-    this.onDelete,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final _SavedQuote saved;
   final bool showBook;
   final VoidCallback onTap;
   final VoidCallback onFavorite;
-  final VoidCallback? onDelete;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final book = saved.book;
+    // The book's own colour as a rule down the left edge, so a shuffled
+    // stream still reads as quotes from different books at a glance.
+    final accent = book == null ? c.primary : c.coverColorsFor(book.id).first;
     return Semantics(
       button: true,
       label: book == null
@@ -879,76 +1011,103 @@ class _QuoteLibraryCard extends StatelessWidget {
       child: Material(
         color: c.sheet,
         borderRadius: BorderRadius.circular(AppRadii.lg),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadii.lg),
-          child: Container(
-            padding: const EdgeInsets.all(AppSpacing.cardPadding),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: c.divider)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '“${saved.quote.text}”',
-                  style: AppTextStyles.headlineMedium.copyWith(
-                    color: c.ink,
-                    fontStyle: FontStyle.italic,
-                    height: 1.45,
-                  ),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: SizedBox(
+                  width: AppSpacing.xs,
+                  child: ColoredBox(color: accent),
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Row(
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.cardPadding + AppSpacing.xs,
+                  AppSpacing.cardPadding,
+                  AppSpacing.cardPadding,
+                  AppSpacing.sm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (showBook) ...[
-                      _QuoteSource(saved: saved),
-                      const Spacer(),
-                    ],
-                    if (showBook && book != null && saved.quote.page != null)
-                      Text(
-                        'p. ${saved.quote.page}',
-                        style: AppTextStyles.caption.copyWith(
-                          color: c.inkTertiary,
-                        ),
-                      ),
-                    IconButton(
-                      onPressed: onFavorite,
-                      tooltip: saved.isFavorite
-                          ? 'Remove from favorites'
-                          : 'Add to favorites',
-                      icon: Icon(
-                        saved.isFavorite
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        color: saved.isFavorite ? c.primary : c.inkTertiary,
+                    Text(
+                      saved.quote.text.trim(),
+                      style: AppTextStyles.headlineMedium.copyWith(
+                        color: c.ink,
+                        height: 1.4,
                       ),
                     ),
-                    if (onDelete != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Personal quote actions',
-                        onSelected: (_) => onDelete!(),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Delete personal quote'),
-                          ),
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      children: [
+                        if (showBook) ...[
+                          _QuoteSource(saved: saved),
+                          const Spacer(),
                         ],
+                        if (showBook &&
+                            book != null &&
+                            saved.quote.page != null)
+                          Text(
+                            'p. ${saved.quote.page}',
+                            style: AppTextStyles.caption.copyWith(
+                              color: c.inkTertiary,
+                            ),
+                          ),
+                        IconButton(
+                          onPressed: onFavorite,
+                          tooltip: saved.isFavorite
+                              ? 'Remove from favorites'
+                              : 'Add to favorites',
+                          icon: Icon(
+                            saved.isFavorite
+                                ? AppIcons.heartFill
+                                : AppIcons.heart,
+                            color: saved.isFavorite ? c.primary : c.inkTertiary,
+                          ),
+                        ),
+                        ShelfMoreButton<String>(
+                          tooltip: saved.personal == null
+                              ? 'Saved quote actions'
+                              : 'Personal quote actions',
+                          size: 22,
+                          color: c.inkSecondary,
+                          onSelected: (action) {
+                            if (action == 'edit') {
+                              onEdit();
+                            } else {
+                              onDelete();
+                            }
+                          },
+                          actions: () => const [
+                            ShelfAction('edit', 'Edit quote'),
+                            ShelfAction(
+                              'delete',
+                              'Delete quote',
+                              destructive: true,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (!showBook && book != null && saved.quote.page != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'Page ${saved.quote.page}',
+                          style: AppTextStyles.caption.copyWith(
+                            color: c.inkTertiary,
+                          ),
+                        ),
                       ),
                   ],
                 ),
-                if (!showBook && book != null && saved.quote.page != null)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      'Page ${saved.quote.page}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: c.inkTertiary,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -969,10 +1128,15 @@ class _QuoteSource extends StatelessWidget {
       return Expanded(
         child: Row(
           children: [
-            Icon(Icons.edit_note_rounded, color: c.primary, size: 18),
+            Icon(AppIcons.squarePencil, color: c.primary, size: 18),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              'Personal',
+              ShelfScope.of(context)
+                      .authorForPersonalQuote(saved.quote.id)
+                      .isEmpty
+                  ? 'Personal'
+                  : ShelfScope.of(context)
+                        .authorForPersonalQuote(saved.quote.id),
               style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
             ),
           ],
@@ -1022,18 +1186,23 @@ class _PersonalQuoteSheet extends StatefulWidget {
 
 class _PersonalQuoteSheetState extends State<_PersonalQuoteSheet> {
   final _controller = TextEditingController();
+  final _author = TextEditingController();
   bool _saving = false;
 
   @override
   void dispose() {
     _controller.dispose();
+    _author.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final shelf = ShelfScope.read(context);
     setState(() => _saving = true);
-    final ok = await shelf.addPersonalQuote(text: _controller.text);
+    final ok = await shelf.addPersonalQuote(
+      text: _controller.text,
+      author: _author.text,
+    );
     if (!mounted) return;
     if (ok) {
       Navigator.pop(context, true);
@@ -1052,6 +1221,7 @@ class _PersonalQuoteSheetState extends State<_PersonalQuoteSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final defaultAuthor = ShelfScope.of(context).personalQuoteAuthor;
     final c = context.c;
     return SafeArea(
       top: false,
@@ -1081,6 +1251,17 @@ class _PersonalQuoteSheetState extends State<_PersonalQuoteSheet> {
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _author,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.done,
+                maxLength: ShelfState.personalQuoteAuthorMaxLength,
+                decoration: InputDecoration(
+                  labelText: 'Author (optional)',
+                  hintText: defaultAuthor.isEmpty ? null : defaultAuthor,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -1096,22 +1277,147 @@ class _PersonalQuoteSheetState extends State<_PersonalQuoteSheet> {
   }
 }
 
-enum _QuoteCardStyle {
-  cover,
-  paper,
-  night,
-  accent,
-  blue,
-  lavender,
-  green,
-  moss,
-  rose,
-  amber,
-  slate,
+class _QuoteEditorSheet extends StatefulWidget {
+  const _QuoteEditorSheet({required this.saved});
+
+  final _SavedQuote saved;
+
+  @override
+  State<_QuoteEditorSheet> createState() => _QuoteEditorSheetState();
 }
 
-enum _QuoteFontStyle { classic, clean, bold }
+class _QuoteEditorSheetState extends State<_QuoteEditorSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _textController;
+  late final TextEditingController _pageController;
+  bool _saving = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _textController = TextEditingController(text: widget.saved.quote.text);
+    _pageController = TextEditingController(
+      text: widget.saved.quote.page?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    final shelf = ShelfScope.read(context);
+    final pageText = _pageController.text.trim();
+    final page = pageText.isEmpty ? null : int.parse(pageText);
+    final personal = widget.saved.personal != null;
+    final ok = personal
+        ? await shelf.updatePersonalQuote(
+            id: widget.saved.quote.id,
+            text: _textController.text,
+          )
+        : await shelf.updateQuote(
+            id: widget.saved.quote.id,
+            text: _textController.text,
+            page: page,
+          );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            shelf.lastFailureMessage ?? 'The quote could not be updated.',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final book = widget.saved.book;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Edit quote',
+                  style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _textController,
+                  autofocus: true,
+                  minLines: 3,
+                  maxLines: 8,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Quote'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Enter a quote.'
+                      : null,
+                ),
+                if (book != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: _pageController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'Page (optional)',
+                    ),
+                    validator: (value) {
+                      final text = value?.trim() ?? '';
+                      if (text.isEmpty) return null;
+                      final page = int.tryParse(text);
+                      if (page == null) return 'Enter a valid page number.';
+                      final totalPages = book.totalPages;
+                      if (totalPages != null && page > totalPages) {
+                        return 'Page must be $totalPages or less.';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(_saving ? 'Saving…' : 'Save changes'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The share sheet: the quote drawn as a picture (see [QuoteCardRenderer]),
+/// a choice of story or card, and the ways to send it.
+///
+/// The preview is the rendered bitmap itself, so Save and Share write exactly
+/// the pixels the reader is looking at.
 class _QuoteStudioSheet extends StatefulWidget {
   const _QuoteStudioSheet({required this.saved});
 
@@ -1123,69 +1429,126 @@ class _QuoteStudioSheet extends StatefulWidget {
 
 class _QuoteStudioSheetState extends State<_QuoteStudioSheet> {
   static const _gallery = MethodChannel('app.shelf/gallery');
-  final _capture = ScreenshotController();
-  _QuoteCardStyle _style = _QuoteCardStyle.cover;
-  _QuoteFontStyle _font = _QuoteFontStyle.classic;
-  bool _gradient = true;
+
+  // The owner chose the card alone; the story layout is not offered.
+  static const QuoteCardLayout _layout = QuoteCardLayout.card;
+  late bool _showMark = ShelfScope.read(context).quoteCardShowMark;
+
+  /// The mesh behind the card, or null for the book's own cover colours.
+  List<Color>? _mesh;
+  ui.Image? _image;
+  int _renderToken = 0;
+  bool _renderFailed = false;
   bool _exporting = false;
+  bool _copied = false;
+  String? _actionMessage;
 
-  Color _background(BuildContext context) {
-    final c = context.c;
-    return switch (_style) {
-      _QuoteCardStyle.cover => _coverTone(c),
-      _QuoteCardStyle.paper => c.sheet,
-      _QuoteCardStyle.night => c.ink,
-      _QuoteCardStyle.accent => c.primary,
-      _QuoteCardStyle.blue => c.chartSecondary,
-      _QuoteCardStyle.lavender => c.primaryContainer,
-      _QuoteCardStyle.green => c.success,
-      _QuoteCardStyle.moss => c.coverPalette[4].first,
-      _QuoteCardStyle.rose => c.coverPalette[5].first,
-      _QuoteCardStyle.amber => c.coverPalette[2].first,
-      _QuoteCardStyle.slate => c.coverPalette[1].first,
-    };
+  QuoteCardContent get _content {
+    final saved = widget.saved;
+    final book = saved.book;
+    return QuoteCardContent(
+      text: saved.quote.text,
+      seed: book?.id ?? 'personal',
+      title: book?.title,
+      // One name signs every personal quote; the reader sets it here.
+      author:
+          book?.author ??
+          ShelfScope.read(context).authorForPersonalQuote(saved.quote.id),
+      page: saved.quote.page,
+      coverUrl: book?.book.coverUrl ?? '',
+    );
   }
 
-  List<Color> _gradientColors(BuildContext context) {
-    final background = _background(context);
-    final muted = context.c.cardMuted;
-    return [background, if (_gradient) Color.lerp(background, muted, 0.18)!];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_image == null && _renderToken == 0) unawaited(_render());
   }
 
-  Color _coverTone(ShelfColors colors) {
-    final book = widget.saved.book;
-    if (book == null) return colors.primary;
-    var hash = 0;
-    for (final unit in book.id.codeUnits) {
-      hash = (hash * 31 + unit) & 0x7fffffff;
-    }
-    return colors.coverPalette[hash % colors.coverPalette.length].first;
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
   }
 
-  TextStyle _quoteStyle(BuildContext context) {
-    final base = AppTextStyles.headlineLarge;
-    return switch (_font) {
-      _QuoteFontStyle.classic => base.copyWith(
-        fontStyle: FontStyle.italic,
-        fontWeight: FontWeight.w500,
-      ),
-      _QuoteFontStyle.clean => base.copyWith(
-        fontStyle: FontStyle.normal,
-        fontWeight: FontWeight.w400,
-      ),
-      _QuoteFontStyle.bold => base.copyWith(
-        fontStyle: FontStyle.normal,
-        fontWeight: FontWeight.w700,
-      ),
-    };
-  }
-
-  Future<void> _export({required bool toGallery}) async {
-    setState(() => _exporting = true);
+  Future<void> _render() async {
+    final token = ++_renderToken;
+    final colors = context.c;
     try {
-      final bytes = await _capture.capture(pixelRatio: 3);
-      if (bytes == null) throw StateError('The quote image could not be made.');
-      if (toGallery) {
+      final image = await QuoteCardRenderer.render(
+        _content,
+        layout: _layout,
+        showMark: _showMark,
+        colors: colors,
+        mesh: _mesh,
+      );
+      if (!mounted || token != _renderToken) {
+        image.dispose();
+        return;
+      }
+      setState(() {
+        _image?.dispose();
+        _image = image;
+        _renderFailed = false;
+      });
+    } catch (_) {
+      if (mounted && token == _renderToken) {
+        setState(() => _renderFailed = true);
+      }
+    }
+  }
+
+  void _setMesh(List<Color>? mesh) {
+    if (mesh == _mesh) return;
+    Haptics.selection();
+    setState(() => _mesh = mesh);
+    unawaited(_render());
+  }
+
+  void _setMark(bool value) {
+    setState(() => _showMark = value);
+    unawaited(ShelfScope.read(context).setQuoteCardShowMark(value));
+    unawaited(_render());
+  }
+
+  Future<void> _editAuthor() async {
+    final shelf = ShelfScope.read(context);
+    final id = widget.saved.quote.id;
+    final entered = await showDialog<(String, bool)>(
+      context: context,
+      builder: (_) => _AuthorDialog(initial: shelf.authorForPersonalQuote(id)),
+    );
+    if (entered == null || !mounted) return;
+    final (name, forAll) = entered;
+    // This quote always keeps the name typed for it; "for all" also makes it
+    // the default for quotes that have no name of their own.
+    var ok = await shelf.setPersonalQuoteAuthorFor(id, name);
+    if (ok && forAll) ok = await shelf.setPersonalQuoteAuthor(name);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() {
+        _copied = false;
+        _actionMessage = 'The author name could not be saved.';
+      });
+      return;
+    }
+    setState(() {});
+    unawaited(_render());
+  }
+
+  Future<void> _export({required bool toGallery, Rect? origin}) async {
+    final image = _image;
+    if (_exporting || image == null) return;
+    setState(() => _exporting = true);
+    // The gallery channel is implemented natively on Android only. On iOS the
+    // share sheet's own "Save Image" action is the platform way to save a
+    // picture, and it needs no photo-library permission from Shelf.
+    final viaGallery = toGallery && Platform.isAndroid;
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) throw StateError('The quote image could not be made.');
+      final bytes = data.buffer.asUint8List();
+      if (viaGallery) {
         await _gallery.invokeMethod<String>('saveImage', {
           'bytes': bytes,
           'fileName': 'shelf-quote-${widget.saved.quote.id}.png',
@@ -1207,17 +1570,19 @@ class _QuoteStudioSheetState extends State<_QuoteStudioSheet> {
             text: widget.saved.book == null
                 ? 'A personal quote'
                 : 'A saved quote from ${widget.saved.book!.title}',
+            sharePositionOrigin: origin,
           ),
         );
       }
-    } catch (error) {
+    } catch (_) {
+      // Raw platform exceptions are not reader-facing copy.
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              toGallery
-                  ? 'Could not save the image to Gallery: $error'
-                  : 'Could not prepare that quote image: $error',
+              viaGallery
+                  ? 'Could not save the image to Gallery. Please try again.'
+                  : 'Could not prepare that quote image. Please try again.',
             ),
           ),
         );
@@ -1227,295 +1592,437 @@ class _QuoteStudioSheetState extends State<_QuoteStudioSheet> {
     }
   }
 
+  Future<void> _copyText() async {
+    final saved = widget.saved;
+    final book = saved.book;
+    final attribution = book == null
+        ? 'Personal quote'
+        : '${book.title}, ${book.author}'
+              '${saved.quote.page == null ? '' : ', p. ${saved.quote.page}'}';
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: '“${saved.quote.text.trim()}”\n$attribution'),
+      );
+      if (!mounted) return;
+      Haptics.selection();
+      setState(() {
+        _copied = true;
+        _actionMessage = 'Quote copied';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _copied = false;
+        _actionMessage = 'Could not copy the quote: $error';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final colors = <(String, _QuoteCardStyle, Color)>[
-      ('Blue-purple', _QuoteCardStyle.accent, c.primary),
-      ('Lavender', _QuoteCardStyle.lavender, c.primaryContainer),
-      ('Blue', _QuoteCardStyle.blue, c.chartSecondary),
-      ('Green', _QuoteCardStyle.green, c.success),
-      ('Moss', _QuoteCardStyle.moss, c.coverPalette[4].first),
-      ('Rose', _QuoteCardStyle.rose, c.coverPalette[5].first),
-      ('Amber', _QuoteCardStyle.amber, c.coverPalette[2].first),
-      ('Slate', _QuoteCardStyle.slate, c.coverPalette[1].first),
-    ];
+    final image = _image;
+    final ready = image != null && !_exporting;
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+      child: Material(
+        color: c.sheet,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadii.xxl),
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: 36,
+              height: AppSpacing.xs,
+              decoration: BoxDecoration(
+                color: c.inkTertiary,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.sm,
+                AppSpacing.sm,
+                0,
+              ),
+              child: Row(
                 children: [
                   Expanded(
                     child: Text(
-                      'Quote image',
+                      'Share quote',
                       style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
                     ),
                   ),
                   IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Close quote image editor',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    tooltip: 'Close share quote',
+                    icon: const Icon(AppIcons.xmark),
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'BACKGROUND',
-                style: AppTextStyles.sectionHeader.copyWith(
-                  color: c.inkSecondary,
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  AppSpacing.sm,
+                  AppSpacing.xl,
+                  AppSpacing.sm,
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  for (final style in [
-                    _QuoteCardStyle.cover,
-                    _QuoteCardStyle.paper,
-                    _QuoteCardStyle.night,
-                  ])
-                    ChoiceChip(
-                      label: Text(_styleName(style)),
-                      selected: _style == style,
-                      onSelected: (_) => setState(() => _style = style),
+                child: Column(
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        // The preview keeps a readable size at any text
+                        // scale: the sheet scrolls rather than shrinking it.
+                        const maxWidth = 360.0;
+                        return Center(
+                          child: SizedBox(
+                            width: min(constraints.maxWidth, maxWidth),
+                            child: Semantics(
+                              label: 'Share image preview',
+                              image: true,
+                              child: _renderFailed
+                                  ? Text(
+                                      'The quote image could not be drawn.',
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.bodySmall.copyWith(
+                                        color: c.danger,
+                                      ),
+                                    )
+                                  : AspectRatio(
+                                      aspectRatio: image == null
+                                          ? 1
+                                          : image.width / image.height,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.xl,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: c.artworkScrim.last,
+                                              blurRadius: 24,
+                                              offset: const Offset(0, 10),
+                                            ),
+                                          ],
+                                        ),
+                                        child: image == null
+                                            // A still placeholder in the book's colours
+                                            // while the card is drawn — no spinner,
+                                            // since drawing takes a moment at most.
+                                            ? ArtworkBackdrop(
+                                                coverUrl: _content.coverUrl,
+                                                seed: _content.seed,
+                                                borderRadius: AppRadii.xl,
+                                              )
+                                            : ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      AppRadii.xl,
+                                                    ),
+                                                child: RawImage(
+                                                  image: image,
+                                                  fit: BoxFit.contain,
+                                                  filterQuality:
+                                                      FilterQuality.medium,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  for (final option in colors)
-                    ChoiceChip(
-                      avatar: CircleAvatar(
-                        backgroundColor: option.$3,
-                        radius: 8,
+                    const SizedBox(height: AppSpacing.lg),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'BACKGROUND',
+                        style: AppTextStyles.sectionHeader.copyWith(
+                          color: c.inkSecondary,
+                        ),
                       ),
-                      label: Text(option.$1),
-                      selected: _style == option.$2,
-                      onSelected: (_) => setState(() => _style = option.$2),
                     ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  'Mild gradient',
-                  style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
+                    const SizedBox(height: AppSpacing.sm),
+                    SizedBox(
+                      height: 52,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          _BackgroundSwatch(
+                            label: widget.saved.book == null
+                                ? 'Shelf colours'
+                                : 'Cover colours',
+                            colors: c.coverColorsFor(_content.seed),
+                            selected: _mesh == null,
+                            onTap: () => _setMesh(null),
+                          ),
+                          for (final (name, colors) in c.quoteMeshes)
+                            _BackgroundSwatch(
+                              label: name,
+                              colors: colors,
+                              selected: identical(_mesh, colors),
+                              onTap: () => _setMesh(colors),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    if (widget.saved.book == null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Author',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: c.ink,
+                          ),
+                        ),
+                        subtitle: Text(
+                          ShelfScope.of(context)
+                                  .authorForPersonalQuote(widget.saved.quote.id)
+                                  .isEmpty
+                              ? 'Add a name for this quote'
+                              : ShelfScope.of(
+                                  context,
+                                ).authorForPersonalQuote(widget.saved.quote.id),
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: c.inkSecondary,
+                          ),
+                        ),
+                        trailing: Icon(
+                          AppIcons.pencil,
+                          size: 18,
+                          color: c.primary,
+                        ),
+                        onTap: _editAuthor,
+                      ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Show Shelf mark',
+                        style: AppTextStyles.bodyMedium.copyWith(color: c.ink),
+                      ),
+                      value: _showMark,
+                      onChanged: _setMark,
+                    ),
+                    if (_actionMessage != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _actionMessage!,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: _copied ? c.success : c.danger,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                value: _gradient,
-                onChanged: (value) => setState(() => _gradient = value),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'FONT STYLE',
-                style: AppTextStyles.sectionHeader.copyWith(
-                  color: c.inkSecondary,
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.sm,
+                AppSpacing.xl,
+                AppSpacing.sm,
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
+              child: Row(
                 children: [
-                  for (final font in _QuoteFontStyle.values)
-                    ChoiceChip(
-                      label: Text(_fontName(font)),
-                      selected: _font == font,
-                      onSelected: (_) => setState(() => _font = font),
+                  Builder(
+                    builder: (anchor) => _RoundAction(
+                      icon: AppIcons.arrowDownToLine,
+                      tooltip: 'Save to gallery',
+                      onTap: ready
+                          ? () => _export(
+                              toGallery: true,
+                              origin: shareOriginOf(anchor),
+                            )
+                          : null,
                     ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  _RoundAction(
+                    icon: _copied ? AppIcons.checkmark : AppIcons.docOnDoc,
+                    tooltip: _copied ? 'Quote copied' : 'Copy quote text',
+                    onTap: _copyText,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: SizedBox(
+                      height: 54,
+                      child: Builder(
+                        builder: (anchor) => FilledButton.icon(
+                          onPressed: ready
+                              ? () => _export(
+                                  toGallery: false,
+                                  origin: shareOriginOf(anchor),
+                                )
+                              : null,
+                          icon: const Icon(AppIcons.share, size: 20),
+                          label: Text(
+                            _exporting ? 'Preparing…' : 'Share image',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xl),
-              Screenshot(
-                controller: _capture,
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: _ShareQuoteCard(
-                    saved: widget.saved,
-                    background: _background(context),
-                    gradientColors: _gradientColors(context),
-                    quoteStyle: _quoteStyle(context),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: _exporting ? null : () => _export(toGallery: true),
-                  icon: const Icon(Icons.save_alt_rounded),
-                  label: Text(_exporting ? 'Saving…' : 'Save to Gallery'),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _exporting
-                      ? null
-                      : () => _export(toGallery: false),
-                  icon: const Icon(Icons.ios_share_rounded),
-                  label: const Text('Share image'),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Cover tone starts with a color from the book cover. Choose another background or font style above.',
-                style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
-
-  static String _styleName(_QuoteCardStyle style) => switch (style) {
-    _QuoteCardStyle.cover => 'Cover tone',
-    _QuoteCardStyle.paper => 'Paper',
-    _QuoteCardStyle.night => 'Night',
-    _QuoteCardStyle.accent => 'Blue-purple',
-    _QuoteCardStyle.blue => 'Blue',
-    _QuoteCardStyle.lavender => 'Lavender',
-    _QuoteCardStyle.green => 'Green',
-    _QuoteCardStyle.moss => 'Moss',
-    _QuoteCardStyle.rose => 'Rose',
-    _QuoteCardStyle.amber => 'Amber',
-    _QuoteCardStyle.slate => 'Slate',
-  };
-
-  static String _fontName(_QuoteFontStyle style) => switch (style) {
-    _QuoteFontStyle.classic => 'Classic',
-    _QuoteFontStyle.clean => 'Clean',
-    _QuoteFontStyle.bold => 'Bold',
-  };
 }
 
-class _ShareQuoteCard extends StatelessWidget {
-  const _ShareQuoteCard({
-    required this.saved,
-    required this.background,
-    required this.gradientColors,
-    required this.quoteStyle,
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
   });
 
-  final _SavedQuote saved;
-  final Color background;
-  final List<Color> gradientColors;
-  final TextStyle quoteStyle;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final foreground = ShelfColors.contrastInk(
-      heatInkHigh: c.heatInkHigh,
-      heatInkLow: c.heatInkLow,
-      on: background,
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      constraints: const BoxConstraints.tightFor(width: 52, height: 52),
+      style: IconButton.styleFrom(
+        foregroundColor: c.ink,
+        shape: const CircleBorder(),
+      ),
+      icon: Icon(icon),
     );
-    final book = saved.book;
-    return Semantics(
-      label: 'Share image preview',
-      image: true,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: gradientColors.length == 1 ? background : null,
-          gradient: gradientColors.length == 1
-              ? null
-              : LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: gradientColors,
-                ),
+  }
+}
+
+/// Asks for the one name that signs the reader's own quotes. Owns its text
+/// controller, so it outlives the dialog's closing animation.
+class _AuthorDialog extends StatefulWidget {
+  const _AuthorDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_AuthorDialog> createState() => _AuthorDialogState();
+}
+
+class _AuthorDialogState extends State<_AuthorDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+  bool _forAll = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Author of this quote'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Saved with this quote only. Leave it empty to use your default '
+          'name.',
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.format_quote_rounded, size: 32, color: foreground),
-            const SizedBox(height: AppSpacing.md),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.topStart,
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    child: Text(
-                      '“${saved.quote.text}”',
-                      style: quoteStyle.copyWith(
-                        color: foreground,
-                        height: 1.45,
-                      ),
-                    ),
-                  ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: ShelfState.personalQuoteAuthorMaxLength,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Author name'),
+          onSubmitted: (value) => Navigator.pop(context, (value, _forAll)),
+        ),
+        CheckboxListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          value: _forAll,
+          onChanged: (value) => setState(() => _forAll = value ?? false),
+          title: const Text('Also make this my default name'),
+          controlAffinity: ListTileControlAffinity.leading,
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, (_controller.text, _forAll)),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
+/// One background choice: a circle showing its colours, ringed when chosen.
+class _BackgroundSwatch extends StatelessWidget {
+  const _BackgroundSwatch({
+    required this.label,
+    required this.colors,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final List<Color> colors;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label background',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 26,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xs),
+            child: Container(
+              width: 44,
+              height: 44,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected ? c.primary : c.border,
+                  width: selected ? 2.5 : 1,
+                ),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(colors: [...colors, colors.first]),
                 ),
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-            Container(height: 2, width: AppSpacing.xxxl, color: foreground),
-            const SizedBox(height: AppSpacing.md),
-            if (book != null)
-              Row(
-                children: [
-                  SizedBox(
-                    width: 40,
-                    height: 54,
-                    child: BookCoverWidget(
-                      book: book.book,
-                      width: 40,
-                      height: 54,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          book.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.titleLarge.copyWith(
-                            color: foreground,
-                          ),
-                        ),
-                        Text(
-                          book.author,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: foreground,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                'Personal',
-                style: AppTextStyles.titleLarge.copyWith(color: foreground),
-              ),
-            if (saved.quote.page != null && book != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Page ${saved.quote.page}',
-                style: AppTextStyles.caption.copyWith(color: foreground),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'SHELF',
-              style: AppTextStyles.sectionHeader.copyWith(color: foreground),
-            ),
-          ],
+          ),
         ),
       ),
     );

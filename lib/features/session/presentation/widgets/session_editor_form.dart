@@ -6,6 +6,11 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../session_display.dart';
+import '../../../../core/theme/app_icons.dart';
+
+import 'package:flutter/cupertino.dart' show CupertinoDatePickerMode;
+
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 /// Create/edit form for one historical reading session.
 ///
@@ -45,7 +50,8 @@ class SessionEditorForm extends StatefulWidget {
     required DateTime endTime,
     required int startPage,
     required int endPage,
-  }) onSubmit;
+  })
+  onSubmit;
 
   const SessionEditorForm({
     super.key,
@@ -81,11 +87,13 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
     // A new session defaults to a plausible 30-minute reading block ending now,
     // rather than a zero-length span the domain would reject.
     final defaultStart = widget.nowLocal.subtract(const Duration(minutes: 30));
-    _bookId = session?.bookId ?? widget.initialBookId ?? widget.books.firstOrNull?.id ?? '';
+    _bookId =
+        session?.bookId ??
+        widget.initialBookId ??
+        widget.books.firstOrNull?.id ??
+        '';
     _date = DateTime(start.year, start.month, start.day);
-    _startTime = TimeOfDay.fromDateTime(
-      session == null ? defaultStart : start,
-    );
+    _startTime = TimeOfDay.fromDateTime(session == null ? defaultStart : start);
     _endTime = TimeOfDay.fromDateTime(
       session == null ? widget.nowLocal : session.endedAt.toLocal(),
     );
@@ -159,21 +167,26 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
+    final picked = await showShelfDatePicker(
+      context,
+      initial: _date,
       // A future session has not happened yet.
-      firstDate: DateTime(2000),
-      lastDate: widget.nowLocal,
+      minimum: DateTime(2000),
+      maximum: widget.nowLocal,
     );
-    if (picked == null) return;
-    setState(() => _date = picked);
+    if (picked == null || !mounted) return;
+    setState(() => _date = DateTime(picked.year, picked.month, picked.day));
   }
 
   Future<void> _pickTime({required bool start}) async {
     final initial = start ? _startTime : _endTime;
-    final picked = await showTimePicker(context: context, initialTime: initial);
-    if (picked == null) return;
+    final pickedAt = await showShelfDatePicker(
+      context,
+      initial: DateTime(2000, 1, 1, initial.hour, initial.minute),
+      mode: CupertinoDatePickerMode.time,
+    );
+    if (pickedAt == null || !mounted) return;
+    final picked = TimeOfDay.fromDateTime(pickedAt);
     setState(() {
       if (start) {
         _startTime = picked;
@@ -262,7 +275,7 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
             _FieldLabel('Date'),
             _PickerRow(
               label: formatSessionDay(_date, localNow: widget.nowLocal),
-              icon: Icons.event_outlined,
+              icon: AppIcons.calendar,
               onTap: _pickDate,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -276,7 +289,7 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                       _FieldLabel('Start time'),
                       _PickerRow(
                         label: _startTime.format(context),
-                        icon: Icons.play_arrow_rounded,
+                        icon: AppIcons.playFill,
                         onTap: () => _pickTime(start: true),
                       ),
                     ],
@@ -290,7 +303,7 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                       _FieldLabel('End time'),
                       _PickerRow(
                         label: _endTime.format(context),
-                        icon: Icons.stop_rounded,
+                        icon: AppIcons.stopFill,
                         onTap: () => _pickTime(start: false),
                       ),
                     ],
@@ -310,24 +323,22 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                 ),
                 const SizedBox(width: AppSpacing.lg),
                 Expanded(
-                  child: _PageField(
-                    label: 'End page',
-                    controller: _endPage,
-                  ),
+                  child: _PageField(label: 'End page', controller: _endPage),
                 ),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
-            _DerivedPreview(
-              pages: _derivedPages,
-              duration: _derivedDuration,
-            ),
+            _DerivedPreview(pages: _derivedPages, duration: _derivedDuration),
             if (_formError != null) ...[
               const SizedBox(height: AppSpacing.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.error_outline, size: 16, color: c.danger),
+                  Icon(
+                    AppIcons.exclamationmarkCircle,
+                    size: 16,
+                    color: c.danger,
+                  ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -349,7 +360,9 @@ class _SessionEditorFormState extends State<SessionEditorForm> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator.adaptive(
+                          strokeWidth: 2,
+                        ),
                       )
                     : Text(_isEditing ? 'Save changes' : 'Add session'),
               ),
@@ -474,7 +487,7 @@ class _DerivedPreview extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            valid ? Icons.check_circle_outline : Icons.info_outline,
+            valid ? AppIcons.checkmarkCircle : AppIcons.infoCircle,
             size: 16,
             color: valid ? c.success : c.inkTertiary,
           ),
@@ -483,7 +496,7 @@ class _DerivedPreview extends StatelessWidget {
             child: Text(
               valid
                   ? 'Will record ${formatSessionPages(pages!)} · '
-                      '${formatSessionDuration(duration!)}'
+                        '${formatSessionDuration(duration!)}'
                   : 'Pages and duration are worked out from these values.',
               style: AppTextStyles.bodySmall.copyWith(
                 color: valid ? c.inkSecondary : c.inkTertiary,

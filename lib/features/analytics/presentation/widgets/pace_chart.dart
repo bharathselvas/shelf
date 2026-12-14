@@ -51,27 +51,32 @@ class PaceChart extends StatelessWidget {
         SizedBox(
           height: _chartHeight,
           width: double.infinity,
-          child: Stack(
-            children: [
-              CustomPaint(
-                size: Size.infinite,
-                painter: _SparklinePainter(
-                  points: normalised,
-                  average: max == 0 ? 0.0 : average / max,
-                  lineColor: c.chartLine,
-                  guideColor: c.inkTertiary,
+          // Isolated so scrolling the page never repaints the chart.
+          child: RepaintBoundary(
+            child: Stack(
+              children: [
+                CustomPaint(
+                  size: Size.infinite,
+                  painter: _SparklinePainter(
+                    points: normalised,
+                    average: max == 0 ? 0.0 : average / max,
+                    lineColor: c.chartLine,
+                    guideColor: c.inkTertiary,
+                  ),
                 ),
-              ),
-              Positioned(
-                right: 0,
-                top: ((1 - (max == 0 ? 0.0 : average / max)) * _chartHeight - 20)
-                    .clamp(0.0, _chartHeight - 24),
-                child: Text(
-                  averageLabel,
-                  style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+                Positioned(
+                  right: 0,
+                  top:
+                      ((1 - (max == 0 ? 0.0 : average / max)) * _chartHeight -
+                              20)
+                          .clamp(0.0, _chartHeight - 24),
+                  child: Text(
+                    averageLabel,
+                    style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 4),
@@ -97,9 +102,7 @@ class _AxisRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (labels.isEmpty) return const SizedBox.shrink();
     final stride = (labels.length / _maxLabels).ceil();
-    final shown = <int>[
-      for (var i = 0; i < labels.length; i += stride) i,
-    ];
+    final shown = <int>[for (var i = 0; i < labels.length; i += stride) i];
     if (shown.last != labels.length - 1) shown.add(labels.length - 1);
 
     return Row(
@@ -167,7 +170,12 @@ class _SparklinePainter extends CustomPainter {
       if (i == 1) {
         path.quadraticBezierTo(pts[0].dx, pts[0].dy, mid.dx, mid.dy);
       } else if (i == pts.length - 1) {
-        path.quadraticBezierTo(pts[i - 1].dx, pts[i - 1].dy, pts[i].dx, pts[i].dy);
+        path.quadraticBezierTo(
+          pts[i - 1].dx,
+          pts[i - 1].dy,
+          pts[i].dx,
+          pts[i].dy,
+        );
       } else {
         path.quadraticBezierTo(pts[i - 1].dx, pts[i - 1].dy, mid.dx, mid.dy);
       }

@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../core/images/artwork_backdrop.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/book_extras.dart';
@@ -18,8 +19,13 @@ import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../book/presentation/widgets/book_cover_widget.dart';
 import '../../../profile/presentation/screens/profile_screen.dart';
 import '../../../session/presentation/screens/reading_session_screen.dart';
+import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../../../shelf/presentation/screens/shelf_screen.dart';
+import '../../../quotes/presentation/screens/quotes_screen.dart';
+import '../../../../core/platform/haptics.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_avatar.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -70,7 +76,14 @@ class _HomeScreenState extends State<HomeScreen> {
       minutesToday: todayMinutes,
       streak: streak,
       allSessions: allSessions,
+      minutesByDay: minutesByDay,
     );
+  }
+
+  void _retryLoad(ShelfState shelf) {
+    setState(() {
+      _data = _load(shelf);
+    });
   }
 
   void _scheduleMidnightRefresh(ShelfState shelf) {
@@ -111,9 +124,33 @@ class _HomeScreenState extends State<HomeScreen> {
         child: FutureBuilder<_HomeData>(
           future: _data,
           builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const ShelfContentFrame(
+                maxWidth: 760,
+                child: Center(child: CircularProgressIndicator.adaptive()),
+              );
+            }
+            if (snapshot.hasError) {
+              return ShelfContentFrame(
+                maxWidth: 760,
+                child: LoadFailure(
+                  message: 'Your reading activity could not be loaded.',
+                  onRetry: () => _retryLoad(shelf),
+                ),
+              );
+            }
             final data = snapshot.data;
-            final minutes = data?.minutesToday ?? 0;
-            final streak = data?.streak ?? ReadingStreak.empty;
+            if (data == null) {
+              return ShelfContentFrame(
+                maxWidth: 760,
+                child: LoadFailure(
+                  message: 'Your reading activity could not be loaded.',
+                  onRetry: () => _retryLoad(shelf),
+                ),
+              );
+            }
+            final minutes = data.minutesToday;
+            final streak = data.streak;
             return ShelfContentFrame(
               maxWidth: 760,
               child: SingleChildScrollView(
@@ -137,9 +174,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xl),
-                    _TodayStrip(minutes: minutes, goal: 20, streak: streak),
-                    const SizedBox(height: AppSpacing.xl),
+                    const SizedBox(height: AppSpacing.xxl),
+                    _TodayStrip(
+                      minutes: minutes,
+                      goal: shelf.dailyGoalMinutes,
+                      streak: streak,
+                      minutesByDay: data.minutesByDay,
+                      today: now,
+                    ),
+                    const SizedBox(height: AppSpacing.xxl),
                     if (shelf.bookCount == 0)
                       _OnboardingChecklist(onAdd: () => _openShelf(context))
                     else if (currentlyReading.isEmpty)
@@ -151,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     else
                       _CurrentReadingCarousel(
                         books: currentlyReading,
-                        allSessions: data?.allSessions ?? const [],
+                        allSessions: data.allSessions,
                         onStart: (book) => _startReading(shelf, book),
                         onQuickLog: (book) =>
                             _openQuickLog(context, shelf, book),
@@ -182,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _startReading(ShelfState shelf, ShelfBook book) async {
     final navigator = Navigator.of(context);
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.medium();
     final active = shelf.activeSession;
     if (active == null) {
       final started = await shelf.startReadingSession(book.id);
@@ -200,6 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ShelfBook book,
   ) async {
     await showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => _QuickLogSheet(book: book),
@@ -212,11 +256,13 @@ class _HomeData {
     required this.minutesToday,
     required this.streak,
     required this.allSessions,
+    required this.minutesByDay,
   });
 
   final int minutesToday;
   final ReadingStreak streak;
   final List<ReadingSession> allSessions;
+  final Map<String, int> minutesByDay;
 }
 
 class _GreetingHeader extends StatelessWidget {
@@ -237,179 +283,244 @@ class _GreetingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$greeting, $name',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.editorialTitle.copyWith(
-                  color: c.ink,
-                  fontSize: 26,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                DateFormat.yMMMMd().format(date),
-                style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
-              ),
-            ],
-          ),
-        ),
-        InkWell(
-          onTap: onAvatar,
-          customBorder: const CircleBorder(),
-          child: Semantics(
-            button: true,
-            label: 'Open profile',
-            child: CircleAvatar(
-              radius: 22,
-              backgroundColor: c.primaryContainer,
-              backgroundImage: avatarUrl.isEmpty
-                  ? null
-                  : NetworkImage(avatarUrl),
-              onBackgroundImageError: avatarUrl.isEmpty ? null : (_, _) {},
-              child: avatarUrl.isEmpty
-                  ? Text(
-                      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                      style: AppTextStyles.titleMedium.copyWith(
-                        color: c.onPrimaryContainer,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TodayStrip extends StatelessWidget {
-  const _TodayStrip({
-    required this.minutes,
-    required this.goal,
-    required this.streak,
-  });
-
-  final int minutes;
-  final int goal;
-  final ReadingStreak streak;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final reached = minutes >= goal;
-    final firstSession = minutes == 0 && streak.totalReadingDays == 0;
-    final progress = (minutes / goal).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: c.card,
-        borderRadius: BorderRadius.circular(AppRadii.xl),
-      ),
+    final hasName = name.trim().isNotEmpty;
+    return Semantics(
+      header: true,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 76,
-            height: 76,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: progress),
-                  duration: const Duration(milliseconds: 500),
-                  builder: (_, value, _) => CircularProgressIndicator(
-                    value: value,
-                    strokeWidth: 7,
-                    backgroundColor: c.track,
-                    color: reached ? c.success : c.primary,
-                  ),
-                ),
-                reached
-                    ? Icon(Icons.check_rounded, color: c.success)
-                    : firstSession
-                    ? Icon(Icons.menu_book_outlined, color: c.primary)
-                    : Text(
-                        '$minutes',
-                        style: AppTextStyles.titleLarge.copyWith(color: c.ink),
-                      ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.lg),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  reached
-                      ? 'Goal reached'
-                      : firstSession
-                      ? 'Your first session starts your streak'
-                      : '$minutes / $goal min',
-                  style: AppTextStyles.titleMedium.copyWith(
-                    color: c.ink,
-                    fontWeight: FontWeight.w700,
+                  DateFormat('EEEE, d MMMM').format(date).toUpperCase(),
+                  style: AppTextStyles.labelSmall.copyWith(
+                    color: c.inkSecondary,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                if (streak.isAtRisk)
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.local_fire_department_rounded,
-                        size: 18,
-                        color: c.wantTag,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          'Read 10 min to keep your ${streak.current}-day streak',
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: c.wantTag,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (streak.current > 0)
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.local_fire_department_rounded,
-                        size: 18,
-                        color: c.success,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          '${streak.current}-day streak',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: c.inkSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (!firstSession)
+                // The greeting on its own line and the name under it, large:
+                // the name is the point of the header, not a tail on it.
+                Text(
+                  hasName ? '$greeting,' : greeting,
+                  style: AppTextStyles.headlineMedium.copyWith(
+                    color: c.inkSecondary,
+                  ),
+                ),
+                if (hasName)
                   Text(
-                    'Read today to start a streak',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: c.inkSecondary,
-                    ),
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.displayLarge.copyWith(color: c.ink),
                   ),
               ],
             ),
           ),
+          const SizedBox(width: AppSpacing.md),
+          Semantics(
+            button: true,
+            label: 'Open profile',
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: onAvatar,
+              child: ShelfAvatar(name: name, avatarUrl: avatarUrl, radius: 24),
+            ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Today at a glance, in one quiet card: minutes against the daily goal on
+/// the left; the streak and the week so far on the right.
+class _TodayStrip extends StatelessWidget {
+  const _TodayStrip({
+    required this.minutes,
+    required this.goal,
+    required this.streak,
+    required this.minutesByDay,
+    required this.today,
+  });
+
+  final int minutes;
+  final int goal;
+  final ReadingStreak streak;
+  final Map<String, int> minutesByDay;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final reached = minutes >= goal;
+    final progress = (minutes / goal).clamp(0.0, 1.0);
+    final firstSession = minutes == 0 && streak.totalReadingDays == 0;
+
+    final day = DateTime(today.year, today.month, today.day);
+    final monday = day.subtract(Duration(days: day.weekday - 1));
+    final week = [for (var i = 0; i < 7; i++) monday.add(Duration(days: i))];
+    final weekMinutes = [
+      for (final d in week) minutesByDay[heatmapDayKey(d)] ?? 0,
+    ];
+    final weekTotal = weekMinutes.fold(0, (sum, m) => sum + m);
+    final scale = heatScaleMax(minutesByDay.values);
+
+    final ring = Semantics(
+      label: reached
+          ? '$minutes minutes read today, goal met'
+          : '$minutes of $goal minutes read today',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: 84,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.expand(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: progress),
+                duration: const Duration(milliseconds: 500),
+                builder: (_, value, _) => CircularProgressIndicator(
+                  value: value,
+                  strokeWidth: 7,
+                  strokeCap: StrokeCap.round,
+                  backgroundColor: c.track,
+                  color: reached ? c.success : c.primary,
+                ),
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$minutes',
+                  textScaler: TextScaler.noScaling,
+                  style: AppTextStyles.headlineLarge.copyWith(color: c.ink),
+                ),
+                Text(
+                  reached ? 'min' : 'of $goal min',
+                  textScaler: TextScaler.noScaling,
+                  style: AppTextStyles.caption.copyWith(
+                    color: c.inkSecondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final streakLine = streak.isAtRisk
+        ? 'Read 10 min to keep your ${streak.current}-day streak'
+        : streak.current > 0
+        ? '${streak.current}-day streak'
+        : firstSession
+        ? 'Your first session starts your streak'
+        : 'Read today to start a streak';
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              AppIcons.flameFill,
+              size: 18,
+              color: streak.isAtRisk
+                  ? c.wantTag
+                  : streak.current > 0
+                  ? c.success
+                  : c.inkTertiary,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Text(
+                streakLine,
+                style: AppTextStyles.titleMedium.copyWith(
+                  color: c.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Semantics(
+          label: '$weekTotal minutes read this week',
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              for (var i = 0; i < 7; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Column(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: week[i].isAfter(day)
+                            ? c.heatEmpty.withValues(alpha: 0.4)
+                            : c.heatScale[relativeHeatLevel(
+                                weekMinutes[i],
+                                scale,
+                              )],
+                        borderRadius: BorderRadius.circular(AppRadii.xs),
+                        border: week[i] == day
+                            ? Border.all(color: c.primary, width: 1.5)
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+                      textScaler: TextScaler.noScaling,
+                      style: AppTextStyles.caption.copyWith(
+                        color: c.inkTertiary,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '$weekTotal min this week',
+          style: AppTextStyles.bodySmall.copyWith(color: c.inkSecondary),
+        ),
+      ],
+    );
+
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+      ),
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ring,
+                const SizedBox(height: AppSpacing.lg),
+                details,
+              ],
+            )
+          : Row(
+              children: [
+                ring,
+                const SizedBox(width: AppSpacing.xl),
+                Expanded(child: details),
+              ],
+            ),
     );
   }
 }
@@ -446,7 +557,9 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
             final verticalLayout = scale > 1.1;
             final heroHeight = verticalLayout
                 ? 480.0 + (scale - 1.5).clamp(0.0, 0.5) * 360
-                : 340.0;
+                // Sized to the content so there is no dead band above the
+                // button; narrow phones get room for a title on three lines.
+                : (constraints.maxWidth >= 380 ? 290.0 : 316.0);
             return SizedBox(
               height: heroHeight,
               child: PageView.builder(
@@ -475,7 +588,7 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                       book: book.book,
                       width: width,
                       height: height,
-                      borderRadius: AppRadii.lg,
+                      borderRadius: AppRadii.cover,
                     ),
                   );
                   Widget heading() => Column(
@@ -484,7 +597,9 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                       Text(
                         'CURRENTLY READING',
                         style: AppTextStyles.labelSmall.copyWith(
-                          color: c.onPrimaryContainer.withValues(alpha: 0.7),
+                          color: c.onArtworkSecondary,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.6,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -493,7 +608,7 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.editorialHeading.copyWith(
-                          color: c.onPrimaryContainer,
+                          color: c.onArtwork,
                           fontSize: 20,
                         ),
                       ),
@@ -503,7 +618,7 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.bodySmall.copyWith(
-                          color: c.onPrimaryContainer.withValues(alpha: 0.78),
+                          color: c.onArtworkSecondary,
                         ),
                       ),
                     ],
@@ -518,9 +633,9 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                           duration: const Duration(milliseconds: 500),
                           builder: (_, value, _) => LinearProgressIndicator(
                             value: value,
-                            minHeight: 8,
-                            backgroundColor: c.track,
-                            color: c.primary,
+                            minHeight: 6,
+                            backgroundColor: c.artworkPanel,
+                            color: c.onArtwork,
                           ),
                         ),
                       ),
@@ -531,7 +646,8 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                             : 'Page $current of $total · '
                                   '${(progress * 100).round()}%',
                         style: AppTextStyles.caption.copyWith(
-                          color: c.onPrimaryContainer,
+                          color: c.onArtwork,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (remaining != null && remaining > 0)
@@ -539,90 +655,96 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
                           '$remaining pages left'
                           '${estimate == null ? '' : ' · ~$estimate'}',
                           style: AppTextStyles.caption.copyWith(
-                            color: c.onPrimaryContainer.withValues(alpha: 0.78),
+                            color: c.onArtworkSecondary,
                           ),
                         ),
                     ],
                   );
                   Widget startButton() => SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton.icon(
+                    // Solid white on the artwork: the one thing this card is
+                    // for, and the thing the eye should land on.
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: c.onArtwork,
+                        foregroundColor: c.artworkFallback,
+                        minimumSize: const Size.fromHeight(
+                          AppSpacing.buttonHeight,
+                        ),
+                      ),
                       onPressed: () async => widget.onStart(book),
-                      icon: const Icon(Icons.play_arrow_rounded),
+                      icon: const Icon(AppIcons.playFill),
                       label: const Text('Start Reading Session'),
                     ),
                   );
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Container(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      decoration: BoxDecoration(
-                        color: c.primaryContainer,
-                        borderRadius: BorderRadius.circular(AppRadii.xl),
-                        boxShadow: [
-                          BoxShadow(
-                            color: c.ink.withValues(alpha: 0.08),
-                            blurRadius: 18,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => BookDetailScreen(book: book),
+                    child: ArtworkBackdrop(
+                      coverUrl: book.book.coverUrl,
+                      seed: book.id,
+                      borderRadius: AppRadii.xl,
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        BookDetailScreen(book: book),
+                                  ),
                                 ),
-                              ),
-                              borderRadius: BorderRadius.circular(AppRadii.lg),
-                              child: verticalLayout
-                                  ? Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            cover(width: 84, height: 126),
-                                            const SizedBox(
-                                              width: AppSpacing.md,
-                                            ),
-                                            Expanded(child: heading()),
-                                          ],
-                                        ),
-                                        const SizedBox(height: AppSpacing.lg),
-                                        progressDetails(),
-                                      ],
-                                    )
-                                  : Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        cover(width: 112, height: 168),
-                                        const SizedBox(width: AppSpacing.lg),
-                                        Expanded(
-                                          child: Column(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.lg,
+                                ),
+                                child: verticalLayout
+                                    ? Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              heading(),
+                                              cover(width: 84, height: 126),
                                               const SizedBox(
-                                                height: AppSpacing.lg,
+                                                width: AppSpacing.md,
                                               ),
-                                              progressDetails(),
+                                              Expanded(child: heading()),
                                             ],
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                          const SizedBox(height: AppSpacing.lg),
+                                          progressDetails(),
+                                        ],
+                                      )
+                                    : Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          cover(width: 112, height: 168),
+                                          const SizedBox(width: AppSpacing.lg),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                heading(),
+                                                const SizedBox(
+                                                  height: AppSpacing.lg,
+                                                ),
+                                                progressDetails(),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          startButton(),
-                        ],
+                            const SizedBox(height: AppSpacing.md),
+                            startButton(),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -651,7 +773,10 @@ class _CurrentReadingCarouselState extends State<_CurrentReadingCarousel> {
         const SizedBox(height: AppSpacing.sm),
         TextButton(
           onPressed: () => widget.onQuickLog(widget.books[_index]),
-          child: const Text('Log pages manually'),
+          child: Text(
+            'Log pages manually',
+            style: AppTextStyles.bodySmall.copyWith(color: c.primary),
+          ),
         ),
       ],
     );
@@ -699,7 +824,7 @@ class _QuickLogSheetState extends State<_QuickLogSheet> {
   void _setPage(int page) {
     final total = widget.book.totalPages ?? page;
     final bounded = page.clamp(0, total <= 0 ? page : total).toInt();
-    HapticFeedback.selectionClick();
+    Haptics.selection();
     setState(() {
       _page = bounded;
       _pageController.text = '$bounded';
@@ -718,7 +843,7 @@ class _QuickLogSheetState extends State<_QuickLogSheet> {
     }
     if (!mounted) return;
     if (ok) {
-      HapticFeedback.mediumImpact();
+      Haptics.medium();
       Navigator.pop(context);
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Progress saved')));
@@ -752,7 +877,7 @@ class _QuickLogSheetState extends State<_QuickLogSheet> {
                 children: [
                   IconButton(
                     onPressed: () => _setPage(_page - 1),
-                    icon: const Icon(Icons.remove),
+                    icon: const Icon(AppIcons.minus),
                     tooltip: 'Decrease page',
                   ),
                   Expanded(
@@ -768,13 +893,13 @@ class _QuickLogSheetState extends State<_QuickLogSheet> {
                   ),
                   IconButton(
                     onPressed: () => _setPage(_page + 1),
-                    icon: const Icon(Icons.add),
+                    icon: const Icon(AppIcons.add),
                     tooltip: 'Increase page',
                   ),
                 ],
               ),
               if (total > 0) ...[
-                Slider(
+                Slider.adaptive(
                   value: _page.toDouble().clamp(0.0, total.toDouble()),
                   max: total.toDouble(),
                   onChanged: (value) => _setPage(value.round()),
@@ -854,7 +979,7 @@ class _UpNextShelf extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.add),
+                  const Icon(AppIcons.add),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Add a book you want to read next',
@@ -867,38 +992,79 @@ class _UpNextShelf extends StatelessWidget {
             ),
           )
         else
-          SizedBox(
-            height: 188,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: books.length,
-              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.md),
-              itemBuilder: (_, index) {
-                final book = books[index];
-                return GestureDetector(
-                  onLongPress: () => onStart(book),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => BookDetailScreen(book: book),
-                    ),
-                  ),
-                  child: SizedBox(
-                    width: 112,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        BookCoverWidget(
-                          book: book.book,
+          LayoutBuilder(
+            builder: (context, _) {
+              // Room for the cover plus two lines of title and one of author
+              // at the reader's text size, so nothing under a cover clips.
+              final scaler = MediaQuery.textScalerOf(context);
+              final textHeight =
+                  scaler.scale(AppTextStyles.labelMedium.fontSize!) * 1.4 * 2 +
+                  scaler.scale(AppTextStyles.caption.fontSize!) * 1.4;
+              return SizedBox(
+                height: 168 + AppSpacing.sm + textHeight + AppSpacing.xs,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: books.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(width: AppSpacing.md),
+                  itemBuilder: (_, index) {
+                    final book = books[index];
+                    void open() => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => BookDetailScreen(book: book),
+                      ),
+                    );
+                    return Semantics(
+                      button: true,
+                      label: '${book.title} by ${book.author}',
+                      excludeSemantics: true,
+                      customSemanticsActions: {
+                        const CustomSemanticsAction(
+                          label: 'Start reading',
+                        ): () =>
+                            onStart(book),
+                      },
+                      child: GestureDetector(
+                        onLongPress: () => onStart(book),
+                        onTap: open,
+                        child: SizedBox(
                           width: 112,
-                          height: 168,
-                          borderRadius: AppRadii.lg,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              BookCoverWidget(
+                                book: book.book,
+                                width: 112,
+                                height: 168,
+                                borderRadius: AppRadii.cover,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                book.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.labelMedium.copyWith(
+                                  color: c.ink,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                book.author,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: c.inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
           ),
       ],
     );
@@ -924,23 +1090,29 @@ class _QuoteOfTheDayState extends State<_QuoteOfTheDay> {
     _quotes = _load();
   }
 
+  /// Two reads for every quote in the library — not four per book, which is
+  /// what loading each book's whole content used to cost on every launch.
   Future<List<_HomeQuote>> _load() async {
-    final result = <_HomeQuote>[];
-    for (final book in widget.shelf.allBooks) {
-      final content = await widget.shelf.bookContent(book.id);
-      for (final quote in content.quotes) {
-        result.add(
-          _HomeQuote(text: quote.text, bookTitle: book.title, page: quote.page),
-        );
-      }
-    }
-    final personal =
-        await widget.shelf.quoteRepository?.allPersonalQuotes() ??
-        const <PersonalQuote>[];
-    for (final quote in personal) {
-      result.add(_HomeQuote(text: quote.text, bookTitle: null, page: null));
-    }
-    return result;
+    final shelf = widget.shelf;
+    final quotes = await shelf.allQuotes();
+    final personal = await shelf.allPersonalQuotes();
+    return [
+      for (final quote in quotes)
+        if (shelf.bookById(quote.bookId) case final book?)
+          _HomeQuote(quote: quote, book: book),
+      for (final quote in personal)
+        _HomeQuote(
+          quote: Quote(
+            id: quote.id,
+            bookId: 'personal',
+            text: quote.text,
+            isFavorite: quote.isFavorite,
+            createdAt: quote.createdAt,
+            updatedAt: quote.updatedAt,
+          ),
+          book: null,
+        ),
+    ];
   }
 
   @override
@@ -966,48 +1138,117 @@ class _QuoteOfTheDayState extends State<_QuoteOfTheDay> {
         final day = DateTime(widget.now.year, widget.now.month, widget.now.day);
         final seed = day.year * 10000 + day.month * 100 + day.day;
         final index = (seed + _offset) % quotes.length;
-        final quote = quotes[index];
-        return GestureDetector(
-          onTap: () => setState(() => _offset++),
-          onHorizontalDragEnd: (_) => setState(() => _offset++),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            decoration: BoxDecoration(
-              color: c.card,
-              borderRadius: BorderRadius.circular(AppRadii.xl),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '“',
-                  style: AppTextStyles.editorialTitle.copyWith(
-                    color: c.primary,
-                    fontSize: 42,
-                    height: 0.8,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  quote.text,
-                  style: AppTextStyles.editorialHeading.copyWith(
-                    color: c.ink,
-                    fontSize: 20,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-                if (quote.bookTitle != null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    quote.bookTitle! +
-                        (quote.page == null ? '' : ' · p. ${quote.page}'),
-                    style: AppTextStyles.caption.copyWith(
-                      color: c.inkSecondary,
+        final item = quotes[index];
+        final book = item.book;
+        void next() => setState(() => _offset++);
+        return Semantics(
+          button: true,
+          label:
+              'Quote of the day: ${item.quote.text}'
+              '${book == null ? '' : ', from ${book.title}'}. Opens sharing.',
+          excludeSemantics: true,
+          customSemanticsActions: {
+            const CustomSemanticsAction(label: 'Next quote'): next,
+          },
+          child: GestureDetector(
+            onTap: () =>
+                showQuoteShareSheet(context, quote: item.quote, book: book),
+            onHorizontalDragEnd: (_) => next(),
+            child: ArtworkBackdrop(
+              coverUrl: book?.book.coverUrl ?? '',
+              seed: book?.id ?? 'personal',
+              borderRadius: AppRadii.xl,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'QUOTE OF THE DAY',
+                            style: AppTextStyles.labelSmall.copyWith(
+                              color: c.onArtworkSecondary,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          AppIcons.share,
+                          size: 18,
+                          color: c.onArtworkSecondary,
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ],
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      item.quote.text.trim(),
+                      style: AppTextStyles.headlineLarge.copyWith(
+                        color: c.onArtwork,
+                        height: 1.3,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (book != null)
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 30,
+                            height: 45,
+                            child: BookCoverWidget(
+                              book: book.book,
+                              width: 30,
+                              height: 45,
+                              borderRadius: AppRadii.xs,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  book.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.labelLarge.copyWith(
+                                    color: c.onArtwork,
+                                  ),
+                                ),
+                                Text(
+                                  item.quote.page == null
+                                      ? book.author
+                                      : '${book.author} · p. ${item.quote.page}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: c.onArtworkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        widget.shelf
+                                .authorForPersonalQuote(item.quote.id)
+                                .isEmpty
+                            ? 'Personal'
+                            : widget.shelf.authorForPersonalQuote(
+                                item.quote.id,
+                              ),
+                        style: AppTextStyles.labelLarge.copyWith(
+                          color: c.onArtworkSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -1017,15 +1258,10 @@ class _QuoteOfTheDayState extends State<_QuoteOfTheDay> {
 }
 
 class _HomeQuote {
-  const _HomeQuote({
-    required this.text,
-    required this.bookTitle,
-    required this.page,
-  });
+  const _HomeQuote({required this.quote, required this.book});
 
-  final String text;
-  final String? bookTitle;
-  final int? page;
+  final Quote quote;
+  final ShelfBook? book;
 }
 
 class _NoReadingHero extends StatelessWidget {
@@ -1109,7 +1345,7 @@ class _OnboardingChecklist extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: Row(
                 children: [
-                  Icon(Icons.circle_outlined, size: 20, color: c.primary),
+                  Icon(AppIcons.circle, size: 20, color: c.primary),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(

@@ -90,26 +90,31 @@ void main() {
       );
     });
 
-    test('a non-http avatar is refused before it can silently fail to load',
-        () async {
-      final state = ShelfState(
-        shelfRepository: MockShelfRepository(),
-        bookRepository: MockBookRepository(),
-        profile: MockProfileRepository.profile,
-        profileRepository: MockProfileRepository(),
-      );
-      expect(await state.saveProfile(avatarUrl: 'not a url'), isFalse);
-      expect(state.lastValidationError, ShelfValidationError.invalidAvatarUrl);
-      expect(
-        await state.saveProfile(avatarUrl: 'ftp://example.com/a.png'),
-        isFalse,
-      );
-      expect(
-        await state.saveProfile(avatarUrl: 'https://example.com/a.png'),
-        isTrue,
-      );
-      expect(state.profile.avatarUrl, 'https://example.com/a.png');
-    });
+    test(
+      'a non-http avatar is refused before it can silently fail to load',
+      () async {
+        final state = ShelfState(
+          shelfRepository: MockShelfRepository(),
+          bookRepository: MockBookRepository(),
+          profile: MockProfileRepository.profile,
+          profileRepository: MockProfileRepository(),
+        );
+        expect(await state.saveProfile(avatarUrl: 'not a url'), isFalse);
+        expect(
+          state.lastValidationError,
+          ShelfValidationError.invalidAvatarUrl,
+        );
+        expect(
+          await state.saveProfile(avatarUrl: 'ftp://example.com/a.png'),
+          isFalse,
+        );
+        expect(
+          await state.saveProfile(avatarUrl: 'https://example.com/a.png'),
+          isTrue,
+        );
+        expect(state.profile.avatarUrl, 'https://example.com/a.png');
+      },
+    );
 
     test('an empty avatar clears the stored one', () async {
       final state = ShelfState(
@@ -129,61 +134,69 @@ void main() {
         profile: MockProfileRepository.profile,
       );
       expect(await state.saveProfile(name: 'Someone'), isFalse);
-      expect(state.lastValidationError, ShelfValidationError.profileNotEditable);
-    });
-
-    test('reloadFromStorage picks up a profile replaced by an import', () async {
-      final repo = MockProfileRepository();
-      final state = ShelfState(
-        shelfRepository: MockShelfRepository(),
-        bookRepository: MockBookRepository(),
-        profile: MockProfileRepository.profile,
-        profileRepository: repo,
-      );
-      await state.init();
-
-      // An import writes a different reader into storage.
-      await repo.saveProfile(
-        const UserProfile(
-          id: 'user-001',
-          name: 'Imported Reader',
-          avatarUrl: '',
-          memberSince: '2020-01-01',
-        ),
-      );
-
-      expect(state.profile.name, 'Alex Chen', reason: 'not yet reloaded');
-      await state.reloadFromStorage();
-      expect(state.profile.name, 'Imported Reader');
-    });
-
-    test('a failed re-read after a successful write is reported, not swallowed',
-        () async {
-      final repo = MockProfileRepository();
-      await repo.saveProfile(
-        const UserProfile(
-          id: 'user-001',
-          name: 'New Name',
-          avatarUrl: '',
-          memberSince: '2019',
-        ),
-      );
-      final state = ShelfState(
-        shelfRepository: MockShelfRepository(),
-        bookRepository: MockBookRepository(),
-        profile: MockProfileRepository.profile,
-        // Writes succeed; the confirmation read always fails.
-        profileRepository: _BrokenReadProfileRepository(repo),
-      );
-
-      expect(await state.saveProfile(name: 'New Name'), isFalse);
       expect(
-        state.profile.name,
-        'New Name',
-        reason: 'the write landed, so the header must not keep the old name',
+        state.lastValidationError,
+        ShelfValidationError.profileNotEditable,
       );
-      expect(state.lastError, isNotNull);
     });
+
+    test(
+      'reloadFromStorage picks up a profile replaced by an import',
+      () async {
+        final repo = MockProfileRepository();
+        final state = ShelfState(
+          shelfRepository: MockShelfRepository(),
+          bookRepository: MockBookRepository(),
+          profile: MockProfileRepository.profile,
+          profileRepository: repo,
+        );
+        await state.init();
+
+        // An import writes a different reader into storage.
+        await repo.saveProfile(
+          const UserProfile(
+            id: 'user-001',
+            name: 'Imported Reader',
+            avatarUrl: '',
+            memberSince: '2020-01-01',
+          ),
+        );
+
+        expect(state.profile.name, 'Alex Chen', reason: 'not yet reloaded');
+        await state.reloadFromStorage();
+        expect(state.profile.name, 'Imported Reader');
+      },
+    );
+
+    test(
+      'a failed re-read after a successful write is reported, not swallowed',
+      () async {
+        final repo = MockProfileRepository();
+        await repo.saveProfile(
+          const UserProfile(
+            id: 'user-001',
+            name: 'New Name',
+            avatarUrl: '',
+            memberSince: '2019',
+          ),
+        );
+        final state = ShelfState(
+          shelfRepository: MockShelfRepository(),
+          bookRepository: MockBookRepository(),
+          profile: MockProfileRepository.profile,
+          // Writes succeed; the confirmation read always fails.
+          profileRepository: _BrokenReadProfileRepository(repo),
+        );
+
+        expect(await state.saveProfile(name: 'New Name'), isFalse);
+        expect(
+          state.profile.name,
+          'New Name',
+          reason: 'the write landed, so the header must not keep the old name',
+        );
+        expect(state.lastError, isNotNull);
+      },
+    );
 
     test('a failed write changes nothing and reports the error', () async {
       final state = ShelfState(
@@ -217,16 +230,18 @@ void main() {
       await state.init();
     });
 
-    test('an out-of-range rating names the rating, not the goal target',
-        () async {
-      expect(await state.setReview(bookId: 'b1', rating: 0), isFalse);
-      expect(state.lastValidationError, ShelfValidationError.invalidRating);
-      expect(state.lastFailureMessage, contains('1 and 5'));
+    test(
+      'an out-of-range rating names the rating, not the goal target',
+      () async {
+        expect(await state.setReview(bookId: 'b1', rating: 0), isFalse);
+        expect(state.lastValidationError, ShelfValidationError.invalidRating);
+        expect(state.lastFailureMessage, contains('1 and 5'));
 
-      expect(await state.setReview(bookId: 'b1', rating: 6), isFalse);
-      expect(state.lastValidationError, ShelfValidationError.invalidRating);
-      expect((await state.bookContent('b1')).review, isNull);
-    });
+        expect(await state.setReview(bookId: 'b1', rating: 6), isFalse);
+        expect(state.lastValidationError, ShelfValidationError.invalidRating);
+        expect((await state.bookContent('b1')).review, isNull);
+      },
+    );
 
     test('a valid rating is stored', () async {
       expect(await state.setReview(bookId: 'b1', rating: 4), isTrue);

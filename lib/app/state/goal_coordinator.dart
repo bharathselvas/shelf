@@ -146,8 +146,10 @@ class GoalCoordinator {
     List<ReadingSession> sessions,
     DateTime from,
     DateTime to,
-  ) => sessions.where((session) {
-    final local = session.startedAt.toLocal();
-    return !local.isBefore(from) && local.isBefore(to);
-  }).fold(0, (sum, session) => sum + session.pagesRead);
+  ) => sessions
+      .where((session) {
+        final local = session.startedAt.toLocal();
+        return !local.isBefore(from) && local.isBefore(to);
+      })
+      .fold(0, (sum, session) => sum + session.pagesRead);
 }

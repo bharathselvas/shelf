@@ -8,6 +8,8 @@ import '../../../../domain/models/reading_goal.dart';
 import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/goal_editor.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 /// Reading goals: books per year, books per month and pages per month.
 ///
@@ -59,10 +61,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 children: [
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 20,
-                    ),
+                    icon: const Icon(AppIcons.back, size: 20),
                     tooltip: 'Back',
                   ),
                   const SizedBox(width: AppSpacing.sm),
@@ -78,7 +77,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                   if (shelf.libraryContentSupported)
                     IconButton(
                       onPressed: _openEditor,
-                      icon: const Icon(Icons.add),
+                      icon: const Icon(AppIcons.add),
                       tooltip: 'Add a reading goal',
                     ),
                 ],
@@ -90,7 +89,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 future: _progress,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const Center(
+                      child: CircularProgressIndicator.adaptive(),
+                    );
                   }
                   if (snapshot.hasError) {
                     // A failed read is not "no goals". Showing the empty state
@@ -108,7 +109,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     );
                   }
 
-                  return RefreshIndicator(
+                  return RefreshIndicator.adaptive(
                     onRefresh: () async => _reload(),
                     child: ShelfContentFrame(
                       child: ListView(
@@ -149,6 +150,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
   Future<void> _openEditor({ReadingGoal? existing}) async {
     final saved = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => GoalEditorSheet(
@@ -173,29 +175,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
   }
 
   Future<void> _confirmDelete(ReadingGoal goal) async {
-    final c = context.c;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete this goal?'),
-        content: Text(
+    final confirmed = await showShelfConfirm(
+      context,
+      title: 'Delete this goal?',
+      message:
           'Your ${goal.type.label.toLowerCase()} goal for '
           '${goal.type.isMonthly ? '${goal.month}/${goal.year}' : '${goal.year}'} '
           'will be removed. Your reading history is not affected.',
-          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: TextButton.styleFrom(foregroundColor: c.danger),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
     );
     if (confirmed != true || !mounted) return;
 
@@ -227,7 +214,7 @@ class _EmptyGoals extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.flag_outlined, size: 48, color: c.inkTertiary),
+            Icon(AppIcons.flag, size: 48, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
             Text(
               'No goals set yet',
@@ -243,7 +230,7 @@ class _EmptyGoals extends StatelessWidget {
             const SizedBox(height: AppSpacing.xl),
             ElevatedButton.icon(
               onPressed: onAdd,
-              icon: const Icon(Icons.add, size: 18),
+              icon: const Icon(AppIcons.add, size: 18),
               label: const Text('Set a goal'),
             ),
           ],

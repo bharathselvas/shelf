@@ -303,5 +303,28 @@ void main() {
       expect(s.readingGoal, 20);
       expect(s.appearance, 'dark');
     });
+
+    test('quote-card author and mark persist, with defaults', () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      final settings = LocalSettingsRepository(db);
+      var s = await settings.getSettings();
+      expect(s.personalQuoteAuthor, '');
+      expect(s.quoteCardShowMark, isTrue);
+      await settings.setPersonalQuoteAuthor('Bharath');
+      await settings.setQuoteCardShowMark(false);
+      s = await settings.getSettings();
+      expect(s.personalQuoteAuthor, 'Bharath');
+      expect(s.quoteCardShowMark, isFalse);
+
+      await settings.setPersonalQuoteAuthorFor('q1', 'Rumi');
+      await settings.setPersonalQuoteAuthorFor('q2', 'Hafiz');
+      s = await settings.getSettings();
+      expect(s.personalQuoteAuthors, {'q1': 'Rumi', 'q2': 'Hafiz'});
+      expect(s.personalQuoteAuthor, 'Bharath', reason: 'default untouched');
+      await settings.setPersonalQuoteAuthorFor('q1', '');
+      s = await settings.getSettings();
+      expect(s.personalQuoteAuthors, {'q2': 'Hafiz'});
+    });
   });
 }

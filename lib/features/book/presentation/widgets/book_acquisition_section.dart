@@ -6,6 +6,8 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/book.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 const _builtInSources = ['Bought', 'Gift', 'Library', 'Borrowed', 'Free'];
 
@@ -45,7 +47,6 @@ class BookAcquisitionSection extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.lg),
-        side: BorderSide(color: c.border),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadii.lg),
@@ -73,7 +74,7 @@ class BookAcquisitionSection extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.edit_outlined, color: c.inkSecondary, size: 20),
+              Icon(AppIcons.pencil, color: c.inkSecondary, size: 20),
             ],
           ),
         ),
@@ -83,6 +84,7 @@ class BookAcquisitionSection extends StatelessWidget {
 
   Future<void> _edit(BuildContext context) async {
     final result = await showModalBottomSheet<AcquisitionDetails>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) =>
@@ -124,7 +126,7 @@ class SourcePicker extends StatelessWidget {
             onSelected: (_) => onSelected(source),
           ),
         ActionChip(
-          avatar: const Icon(Icons.add, size: 18),
+          avatar: const Icon(AppIcons.add, size: 18),
           label: const Text('Add source'),
           onPressed: onAddSource,
         ),
@@ -361,13 +363,16 @@ class _AcquisitionEditorSheetState extends State<AcquisitionEditorSheet> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date ?? now,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(now.year + 1),
+    final picked = await showShelfDatePicker(
+      context,
+      initial: _date ?? now,
+      minimum: DateTime(1900),
+      // A pre-order can arrive a little in the future.
+      maximum: DateTime(now.year + 1, 12, 31),
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked != null && mounted) {
+      setState(() => _date = DateTime(picked.year, picked.month, picked.day));
+    }
   }
 
   void _save() {

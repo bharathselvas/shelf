@@ -6,6 +6,9 @@
          permission only existed in the debug/profile overlays, which meant
          release builds silently fell back to placeholder covers. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- In-app updates: hand a downloaded release to the system installer.
+         Android still asks the reader to confirm every install. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
@@ -38,11 +41,46 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- The 4x2 home-screen widget. Not exported to anything but the
+             launcher's widget host, which reaches it through APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".ShelfWidgetProvider"
+            android:exported="false"
+            android:label="Shelf">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shelf_widget_info" />
+        </receiver>
+        <!-- The 4x2 quote widget. Its own "Next" button is a broadcast to
+             itself, so it needs no export. -->
+        <receiver
+            android:name=".QuoteWidgetProvider"
+            android:exported="false"
+            android:label="Shelf quotes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quote_widget_info" />
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths"/>
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

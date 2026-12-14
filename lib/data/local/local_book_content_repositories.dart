@@ -236,17 +236,16 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
     final rows = _db.select(
       'SELECT * FROM personal_quotes ORDER BY updated_at DESC, id DESC',
     );
-    return rows
-        .map(
-          (row) => PersonalQuote(
-            id: row['id'] as String,
-            text: row['text'] as String,
-            isFavorite: (row['is_favorite'] as int) != 0,
-            createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
-            updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),
-          ),
-        )
-        .toList();
+    return rows.map(_personalQuoteFromRow).toList();
+  }
+
+  @override
+  Future<PersonalQuote?> getPersonalQuote(String id) async {
+    final rows = _db.select(
+      'SELECT * FROM personal_quotes WHERE id = ? LIMIT 1',
+      [id],
+    );
+    return rows.isEmpty ? null : _personalQuoteFromRow(rows.first);
   }
 
   @override
@@ -262,6 +261,16 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
         _stamp(quote.updatedAt),
       ],
     );
+  }
+
+  @override
+  Future<bool> updatePersonalQuote(PersonalQuote quote) async {
+    _db.execute(
+      'UPDATE personal_quotes SET text = ?, is_favorite = ?, updated_at = ? '
+      'WHERE id = ?',
+      [quote.text, quote.isFavorite ? 1 : 0, _stamp(quote.updatedAt), quote.id],
+    );
+    return _db.updatedRows > 0;
   }
 
   @override
@@ -292,6 +301,14 @@ class LocalBookQuoteRepository implements BookQuoteRepository {
     bookId: row['book_id'] as String,
     text: row['text'] as String,
     page: row['page'] as int?,
+    isFavorite: (row['is_favorite'] as int) != 0,
+    createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
+    updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),
+  );
+
+  PersonalQuote _personalQuoteFromRow(Row row) => PersonalQuote(
+    id: row['id'] as String,
+    text: row['text'] as String,
     isFavorite: (row['is_favorite'] as int) != 0,
     createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
     updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),

@@ -7,6 +7,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../screens/reading_session_screen.dart';
 import '../session_display.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// Start/stop control and live state for the reading session on one book.
 ///
@@ -78,11 +79,7 @@ class _ActiveSessionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.menu_book_rounded,
-                size: 18,
-                color: c.onPrimaryContainer,
-              ),
+              Icon(AppIcons.bookFill, size: 18, color: c.onPrimaryContainer),
               const SizedBox(width: AppSpacing.sm),
               Text(
                 'Reading now',
@@ -109,7 +106,7 @@ class _ActiveSessionCard extends StatelessWidget {
                   builder: (_) => ReadingSessionScreen(bookId: bookId),
                 ),
               ),
-              icon: const Icon(Icons.open_in_full_rounded),
+              icon: const Icon(AppIcons.arrowUpLeftArrowDownRight),
               label: const Text('Open Full Session'),
             ),
           ),
@@ -212,7 +209,7 @@ class _StartSessionButton extends StatelessWidget {
           child: OutlinedButton.icon(
             onPressed: blocked ? null : () => _start(context, shelf),
             icon: Icon(
-              Icons.play_arrow_rounded,
+              AppIcons.playFill,
               size: 18,
               color: blocked ? muted : c.primary,
             ),

@@ -6,6 +6,7 @@ import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/book_extras.dart';
 import '../../../session/presentation/session_display.dart';
 import 'book_content_editor.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The reader's own notes for one book.
 class BookNotesSection extends StatelessWidget {
@@ -42,7 +43,7 @@ class BookNotesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ContentSection(
       title: 'NOTES',
-      icon: Icons.sticky_note_2_outlined,
+      icon: AppIcons.docText,
       count: notes?.length ?? 0,
       emptyMessage:
           'No notes yet. Jot down a thought or a quote you want to '
@@ -119,7 +120,7 @@ class BookBookmarksSection extends StatelessWidget {
 
     return _ContentSection(
       title: 'BOOKMARKS',
-      icon: Icons.bookmark_outline_rounded,
+      icon: AppIcons.bookmark,
       count: sorted?.length ?? 0,
       emptyMessage: 'No bookmarks yet.',
       actionLabel: 'Bookmark this page',
@@ -137,7 +138,7 @@ class BookBookmarksSection extends StatelessWidget {
                     label: bookmark.label == null
                         ? 'p. ${bookmark.page}'
                         : 'p. ${bookmark.page} · ${bookmark.label}',
-                    icon: Icons.bookmark_rounded,
+                    icon: AppIcons.bookmarkFill,
                     onDelete: enabled ? () => onDelete(bookmark.id) : null,
                     deleteTooltip: 'Remove bookmark on page ${bookmark.page}',
                   ),
@@ -152,6 +153,7 @@ class BookBookmarksSection extends StatelessWidget {
     int? totalPages,
   ) async {
     final result = await showModalBottomSheet<({int page, String? label})>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) =>
@@ -192,7 +194,7 @@ class BookQuotesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return _ContentSection(
       title: 'QUOTES',
-      icon: Icons.format_quote_rounded,
+      icon: AppIcons.quoteBubbleFill,
       count: quotes?.length ?? 0,
       emptyMessage: 'No quotes saved. Add the lines you want to keep.',
       actionLabel: 'Add quote',
@@ -261,6 +263,7 @@ Future<void> _openEditor(
   int minLines = 4,
 }) async {
   final result = await showModalBottomSheet<BookTextDraft>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     builder: (_) => BookContentEditorSheet(
@@ -302,28 +305,36 @@ class _ContentSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        // Wraps rather than overflowing: at large text sizes the action drops
+        // below the title instead of running off the edge.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Icon(icon, size: 14, color: c.inkSecondary),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              title,
-              style: AppTextStyles.sectionHeader.copyWith(
-                color: c.inkSecondary,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: c.inkSecondary),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  title,
+                  style: AppTextStyles.sectionHeader.copyWith(
+                    color: c.inkSecondary,
+                  ),
+                ),
+                if (count > 0) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '$count',
+                    style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
+                  ),
+                ],
+              ],
             ),
-            if (count > 0) ...[
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                '$count',
-                style: AppTextStyles.caption.copyWith(color: c.inkTertiary),
-              ),
-            ],
-            const Spacer(),
             if (onAction != null)
               TextButton.icon(
                 onPressed: onAction,
-                icon: Icon(Icons.add, size: 15, color: c.primary),
+                icon: Icon(AppIcons.add, size: 15, color: c.primary),
                 label: Text(
                   actionLabel,
                   style: AppTextStyles.labelMedium.copyWith(
@@ -371,7 +382,7 @@ class _NoteRow extends StatelessWidget {
           Row(
             children: [
               if (note.isPinnedToPage)
-                _Chip(label: 'p. ${note.page}', icon: Icons.bookmark_rounded),
+                _Chip(label: 'p. ${note.page}', icon: AppIcons.bookmarkFill),
               const Spacer(),
               if (onEdit != null)
                 IconButton(
@@ -382,7 +393,7 @@ class _NoteRow extends StatelessWidget {
                     minWidth: 48,
                     minHeight: 48,
                   ),
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(AppIcons.pencil),
                 ),
               if (onDelete != null)
                 IconButton(
@@ -394,7 +405,7 @@ class _NoteRow extends StatelessWidget {
                     minWidth: 48,
                     minHeight: 48,
                   ),
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(AppIcons.trash),
                 ),
             ],
           ),
@@ -477,7 +488,7 @@ class _QuoteRow extends StatelessWidget {
                     minWidth: 48,
                     minHeight: 48,
                   ),
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(AppIcons.pencil),
                 ),
               if (onDelete != null)
                 IconButton(
@@ -489,7 +500,7 @@ class _QuoteRow extends StatelessWidget {
                     minWidth: 48,
                     minHeight: 48,
                   ),
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(AppIcons.trash),
                 ),
             ],
           ),
@@ -535,7 +546,7 @@ class _Chip extends StatelessWidget {
               padding: EdgeInsets.zero,
               tooltip: deleteTooltip ?? 'Remove',
               color: c.inkTertiary,
-              icon: const Icon(Icons.close),
+              icon: const Icon(AppIcons.xmark),
             ),
         ],
       ),

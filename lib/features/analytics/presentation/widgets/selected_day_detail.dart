@@ -5,6 +5,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../domain/models/reading_session.dart';
 import '../../../session/presentation/session_display.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The reading recorded on the selected day.
 ///
@@ -52,7 +53,7 @@ class SelectedDayDetail extends StatelessWidget {
     if (sessions.isEmpty) {
       return Row(
         children: [
-          Icon(Icons.event_busy_outlined, size: 16, color: c.inkTertiary),
+          Icon(AppIcons.calendarBadgeMinus, size: 16, color: c.inkTertiary),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(

@@ -35,7 +35,11 @@ class ReadingSession {
       throw ArgumentError.value(id, 'id', 'Session id must be non-empty.');
     }
     if (bookId.trim().isEmpty) {
-      throw ArgumentError.value(bookId, 'bookId', 'Session bookId must be non-empty.');
+      throw ArgumentError.value(
+        bookId,
+        'bookId',
+        'Session bookId must be non-empty.',
+      );
     }
     if (!endedAt.isAfter(startedAt)) {
       throw ArgumentError(

@@ -26,6 +26,7 @@ import 'helpers/mock/mock_library_repositories.dart';
 import 'helpers/mock/mock_profile_repository.dart';
 import 'helpers/mock/mock_reading_session_repository.dart';
 import 'helpers/mock/mock_shelf_repository.dart';
+import 'test_state.dart';
 
 Book _book(String id) => Book(
   id: id,
@@ -151,7 +152,7 @@ void main() {
       expect(state.profile.name, 'Alex Chen');
     });
 
-    testWidgets('an unusable avatar address is refused with a reason', (
+    testWidgets('the photo comes from the gallery, not a typed address', (
       tester,
     ) async {
       final repo = MockProfileRepository();
@@ -163,27 +164,50 @@ void main() {
       await scrollAndTap(tester, find.byTooltip('Profile options'));
       await tester.tap(find.text('Edit profile').last);
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Display name'),
-        'Sam',
-      );
-      await tester.enterText(
+
+      // The mock reader already has a photo, so it is offered for change.
+      expect(find.text('Change Photo'), findsOneWidget);
+      expect(find.bySemanticsLabel('Change profile photo'), findsOneWidget);
+      expect(
         find.widgetWithText(TextField, 'Avatar image address (optional)'),
-        'javascript:alert(1)',
+        findsNothing,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
-      await tester.pumpAndSettle();
+    });
+
+    test('every screen shares one session read per revision', () async {
+      final sessions = MockReadingSessionRepository();
+      final state = testMocks(sessions: sessions);
+      await state.init();
+      final first = state.allSessions();
+      expect(identical(state.allSessions(), first), isTrue);
+      await first;
+      state.appearance = AppAppearance.dark; // any change bumps the revision
+      expect(identical(state.allSessions(), first), isFalse);
+    });
+
+    test('only a photo saved by the avatar store is accepted', () async {
+      final state = stateWith(profileRepository: MockProfileRepository());
+      await state.init();
 
       expect(
-        find.text('That image address is not a valid URL.'),
-        findsOneWidget,
+        await state.saveProfile(avatarUrl: 'javascript:alert(1)'),
+        isFalse,
       );
       expect(
-        state.profile.name,
-        'Alex Chen',
-        reason: 'the whole save was refused',
+        await state.saveProfile(avatarUrl: 'file:///etc/passwd'),
+        isFalse,
+        reason: 'a file: URI outside the avatar folder is refused',
       );
+      expect(
+        await state.saveProfile(
+          avatarUrl: 'file:///data/app/avatar/../secret/avatar-1.png',
+        ),
+        isFalse,
+      );
+      const photo =
+          'file:///data/user/0/app.shelf.reader/app_flutter/avatar/avatar-1765.png';
+      expect(await state.saveProfile(avatarUrl: photo), isTrue);
+      expect(state.profile.avatarUrl, photo);
     });
 
     testWidgets('no edit affordance when the backend cannot store one', (
@@ -348,9 +372,24 @@ void main() {
             // raw AppColors constants that are correct only against a light
             // surface; the semantic ShelfColors tokens are exempt because they
             // resolve per theme.
+            // A colour that is also a dark-palette role is legitimate in dark
+            // mode even when its value matches a light constant (dark `ink` is
+            // iOS white, the same value as the light `surface`).
+            const d = ShelfColors.dark;
+            final darkRoles = {
+              d.ink,
+              d.inkSecondary,
+              d.inkTertiary,
+              d.navInactive,
+              d.onPrimary,
+              d.coverFallbackInk,
+              d.heatInkLow,
+              d.heatInkHigh,
+            };
             final offenders = <String>[];
             for (final element in find.byType(Icon).evaluate()) {
               final icon = element.widget as Icon;
+              if (darkRoles.contains(icon.color)) continue;
               if (icon.color == AppColors.textPrimary ||
                   icon.color == AppColors.textSecondary ||
                   icon.color == AppColors.navInactive ||
@@ -360,6 +399,7 @@ void main() {
             }
             for (final element in find.byType(Text).evaluate()) {
               final style = (element.widget as Text).style;
+              if (darkRoles.contains(style?.color)) continue;
               if (style?.color == AppColors.textPrimary ||
                   style?.color == AppColors.textSecondary ||
                   style?.color == AppColors.textTertiary) {
@@ -421,10 +461,13 @@ void main() {
   });
 
   group('Shelf brand palette', () {
-    test('light surfaces are pure white with a blurple primary', () {
-      expect(ShelfColors.light.surfaceCanvas, Colors.white);
-      expect(ShelfColors.dark.surfaceCanvas, Colors.black);
+    test('iOS grouped surfaces with a blurple tint', () {
+      // systemGroupedBackground canvas with white cells; true-black dark mode
+      // with elevated grey cells.
+      expect(ShelfColors.light.surfaceCanvas, const Color(0xFFF2F2F7));
       expect(ShelfColors.light.card, Colors.white);
+      expect(ShelfColors.dark.surfaceCanvas, Colors.black);
+      expect(ShelfColors.dark.card, const Color(0xFF1C1C1E));
       expect(AppColors.primary, const Color(0xFF5B5CE2));
       expect(ShelfColors.light.primary, AppColors.primary);
       expect(ShelfColors.dark.primary, AppColors.primaryDark);

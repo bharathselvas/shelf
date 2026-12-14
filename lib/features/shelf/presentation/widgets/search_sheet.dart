@@ -10,6 +10,8 @@ import '../../../../data/google_books/google_books_book_repository.dart';
 import '../../../../domain/models/book.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
+import '../../../settings/presentation/widgets/api_key_sheet.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// Bottom sheet for searching Google Books and adding books to the shelf.
 ///
@@ -31,6 +33,7 @@ class _SearchSheetState extends State<SearchSheet> {
   bool _loading = false;
   String? _error;
   bool _canRetry = true;
+  bool _needsKey = false;
 
   /// The most recently submitted query, so Retry repeats it verbatim.
   String _lastQuery = '';
@@ -46,6 +49,7 @@ class _SearchSheetState extends State<SearchSheet> {
         _results = const [];
         _searched = false;
         _error = null;
+        _needsKey = false;
         _loading = false;
       });
       return;
@@ -63,6 +67,7 @@ class _SearchSheetState extends State<SearchSheet> {
       _loading = true;
       _error = null;
       _canRetry = true;
+      _needsKey = false;
     });
     try {
       final results = await ShelfScope.read(context).searchBooks(query);
@@ -78,7 +83,8 @@ class _SearchSheetState extends State<SearchSheet> {
         _searched = true;
         _loading = false;
         _error = _messageFor(e);
-        _canRetry = e.kind != GoogleBooksErrorKind.apiKeyRequired;
+        _needsKey = e.kind == GoogleBooksErrorKind.apiKeyRequired;
+        _canRetry = !_needsKey;
       });
     } on Object {
       // Anything else is a bug rather than a provider failure; say so plainly
@@ -105,8 +111,8 @@ class _SearchSheetState extends State<SearchSheet> {
           ? 'Google Books is rate limiting searches. Try again shortly.'
           : 'Google Books is unavailable right now. Try again shortly.',
     GoogleBooksErrorKind.apiKeyRequired =>
-      'Google Books API key is missing or invalid, or the Books API is not '
-          'enabled. Configure GOOGLE_BOOKS_API_KEY and restart Shelf.',
+      'Google Books needs your own API key. It is free and takes a few '
+          'minutes.',
     GoogleBooksErrorKind.quotaExceeded =>
       'Google Books search quota is exhausted. Check the API key quota and '
           'try again later.',
@@ -114,6 +120,18 @@ class _SearchSheetState extends State<SearchSheet> {
     GoogleBooksErrorKind.invalidQuery => 'That search looks incomplete.',
     GoogleBooksErrorKind.notFound => 'No such book.',
   };
+
+  Future<void> _addKey() async {
+    await showApiKeySheet(context, ShelfScope.read(context));
+    if (!mounted) return;
+    final query = _controller.text;
+    if (ShelfScope.read(context).googleBooksApiKey.isNotEmpty &&
+        query.trim().isNotEmpty) {
+      _run(query);
+    } else {
+      setState(() {});
+    }
+  }
 
   @override
   void dispose() {
@@ -170,18 +188,28 @@ class _SearchSheetState extends State<SearchSheet> {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: 'Search books...',
-                  prefixIcon: Icon(Icons.search, color: c.inkSecondary),
+                  prefixIcon: Icon(AppIcons.search, color: c.inkSecondary),
                 ),
               ),
             ),
+            if (shelf.apiKeySupported &&
+                shelf.googleBooksApiKey.isEmpty &&
+                !_needsKey)
+              TextButton(
+                onPressed: _addKey,
+                child: const Text('Add your Google Books API key'),
+              ),
             // Results
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: CircularProgressIndicator.adaptive())
                   : _error != null
                   ? _SearchError(
                       message: _error!,
                       onRetry: _canRetry ? () => _run(_lastQuery) : null,
+                      onAddKey: _needsKey && shelf.apiKeySupported
+                          ? _addKey
+                          : null,
                     )
                   : _results.isEmpty
                   ? _NoResults(searched: _searched)
@@ -275,12 +303,17 @@ class _ResultTile extends StatelessWidget {
           book.coverUrl,
           width: 40,
           height: 56,
+          cacheWidth: (40 * MediaQuery.devicePixelRatioOf(context)).round(),
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => Container(
             width: 40,
             height: 56,
             color: c.primaryContainer,
-            child: Icon(Icons.book, size: 20, color: c.onPrimaryContainer),
+            child: Icon(
+              AppIcons.bookFill,
+              size: 20,
+              color: c.onPrimaryContainer,
+            ),
           ),
         ),
       ),
@@ -351,7 +384,7 @@ class _NoResults extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.search_off, size: 48, color: c.inkTertiary),
+            Icon(AppIcons.search, size: 48, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
             Text(
               searched
@@ -374,7 +407,13 @@ class _SearchError extends StatelessWidget {
   final String message;
   final VoidCallback? onRetry;
 
-  const _SearchError({required this.message, required this.onRetry});
+  final VoidCallback? onAddKey;
+
+  const _SearchError({
+    required this.message,
+    required this.onRetry,
+    this.onAddKey,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -385,7 +424,7 @@ class _SearchError extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 48, color: c.inkTertiary),
+            Icon(AppIcons.wifiSlash, size: 48, color: c.inkTertiary),
             const SizedBox(height: AppSpacing.md),
             Text(
               message,
@@ -395,6 +434,13 @@ class _SearchError extends StatelessWidget {
             if (onRetry != null) ...[
               const SizedBox(height: AppSpacing.lg),
               OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
+            if (onAddKey != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              OutlinedButton(
+                onPressed: onAddKey,
+                child: const Text('Add API key'),
+              ),
             ],
           ],
         ),

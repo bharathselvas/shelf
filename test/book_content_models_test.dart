@@ -67,37 +67,40 @@ void main() {
       );
     });
 
-    test('a monthly goal needs a month and a yearly goal must not have one', () {
-      expect(
-        () => ReadingGoal(
-          id: 'g',
-          type: ReadingGoalType.booksPerMonth,
-          target: 4,
-          year: 2026,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => ReadingGoal(
-          id: 'g',
-          type: ReadingGoalType.pagesPerMonth,
-          target: 100,
-          year: 2026,
-          month: 13,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => ReadingGoal(
-          id: 'g',
-          type: ReadingGoalType.booksPerYear,
-          target: 12,
-          year: 2026,
-          month: 3,
-        ),
-        throwsArgumentError,
-      );
-    });
+    test(
+      'a monthly goal needs a month and a yearly goal must not have one',
+      () {
+        expect(
+          () => ReadingGoal(
+            id: 'g',
+            type: ReadingGoalType.booksPerMonth,
+            target: 4,
+            year: 2026,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => ReadingGoal(
+            id: 'g',
+            type: ReadingGoalType.pagesPerMonth,
+            target: 100,
+            year: 2026,
+            month: 13,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => ReadingGoal(
+            id: 'g',
+            type: ReadingGoalType.booksPerYear,
+            target: 12,
+            year: 2026,
+            month: 3,
+          ),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test('rejects an implausible year', () {
       expect(
@@ -278,13 +281,23 @@ void main() {
 
     test('normalises a blank label to null', () {
       expect(
-        Bookmark(id: 'b', bookId: 'k', page: 1, label: '   ', createdAt: created)
-            .label,
+        Bookmark(
+          id: 'b',
+          bookId: 'k',
+          page: 1,
+          label: '   ',
+          createdAt: created,
+        ).label,
         isNull,
       );
       expect(
-        Bookmark(id: 'b', bookId: 'k', page: 1, label: ' key ', createdAt: created)
-            .label,
+        Bookmark(
+          id: 'b',
+          bookId: 'k',
+          page: 1,
+          label: ' key ',
+          createdAt: created,
+        ).label,
         'key',
       );
     });

@@ -53,17 +53,19 @@ void main() {
   });
 
   group('the scale is the same for every month', () {
-    test('the same duration is the same band regardless of when it was read',
-        () {
-      // The whole point of absolute bands: paging back to another month must
-      // not re-scale the ramp, or two months could not be compared.
-      const duration = Duration(minutes: 25);
-      expect(ActivityIntensity.level(duration), 2);
-      expect(
-        ActivityIntensity.level(duration),
-        ActivityIntensity.level(duration),
-      );
-    });
+    test(
+      'the same duration is the same band regardless of when it was read',
+      () {
+        // The whole point of absolute bands: paging back to another month must
+        // not re-scale the ramp, or two months could not be compared.
+        const duration = Duration(minutes: 25);
+        expect(ActivityIntensity.level(duration), 2);
+        expect(
+          ActivityIntensity.level(duration),
+          ActivityIntensity.level(duration),
+        );
+      },
+    );
 
     test('a busier month does not push a quiet day up a band', () {
       // A reader's best month must not recolour their ordinary days.
@@ -106,14 +108,13 @@ void main() {
     test('matches on the local day, not the instant', () {
       // A day that has activity is found from any instant on it.
       final activity = [
-        DailyReadingActivity(
-          date: DateTime(2026, 10, 8),
-          sessionCount: 1,
-        ),
+        DailyReadingActivity(date: DateTime(2026, 10, 8), sessionCount: 1),
       ];
       expect(
-        ActivityIntensity.activityFor(activity, DateTime(2026, 10, 8, 23, 59))
-            .sessionCount,
+        ActivityIntensity.activityFor(
+          activity,
+          DateTime(2026, 10, 8, 23, 59),
+        ).sessionCount,
         1,
       );
       expect(

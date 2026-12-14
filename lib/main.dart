@@ -1,16 +1,28 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/cupertino.dart' show CupertinoTabView;
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import 'app/shell/shelf_tab_bar.dart';
+import 'core/platform/haptics.dart';
+import 'core/theme/app_icons.dart';
+import 'core/update/update_banner.dart';
+import 'core/update/update_controller.dart';
+import 'core/update/update_platform.dart';
+import 'core/update/update_service.dart';
 
 import 'core/theme/app_theme.dart';
-import 'core/theme/app_text_styles.dart';
+import 'core/theme/shelf_scroll_behavior.dart';
 import 'core/theme/shelf_colors.dart';
 import 'core/constants/app_spacing.dart';
 import 'features/home/presentation/screens/home_screen.dart';
 import 'features/shelf/presentation/screens/shelf_screen.dart';
 import 'features/analytics/presentation/screens/analytics_screen.dart';
 import 'features/profile/presentation/screens/profile_screen.dart';
-import 'features/quotes/presentation/screens/quotes_screen.dart';
+import 'app/state/home_widget_sync.dart';
 import 'app/state/shelf_state.dart';
 import 'data/local/local_book_content_repositories.dart';
 import 'data/local/local_database.dart';
@@ -38,7 +50,20 @@ Future<void> main() async {
 Future<void> _startLocalApp() async {
   final state = await _buildLocalState();
   await state.init();
-  runApp(ShelfApp(state: state));
+  // The Android home-screen widget follows the library for the app's life.
+  HomeWidgetSync(state).start();
+  runApp(ShelfApp(state: state, updates: _buildUpdates()));
+}
+
+/// Android release builds only. Debug and profile builds have their own package
+/// name, so installing a release from them would add a second app.
+UpdateController? _buildUpdates() {
+  if (!kReleaseMode || !Platform.isAndroid) return null;
+  const platform = AndroidUpdatePlatform();
+  return UpdateController(
+    UpdateService(client: http.Client(), platform: platform),
+    platform,
+  );
 }
 
 /// Local-first Shelf: SQLite repositories, no auth, durable across restarts.
@@ -75,10 +100,13 @@ Future<ShelfState> _buildLocalState() async {
 }
 
 class ShelfApp extends StatefulWidget {
-  const ShelfApp({super.key, required this.state});
+  const ShelfApp({super.key, required this.state, this.updates});
 
   /// Application state built by the composition root in `main()`.
   final ShelfState state;
+
+  /// `null` where Shelf cannot update itself.
+  final UpdateController? updates;
 
   @override
   State<ShelfApp> createState() => _ShelfAppState();
@@ -89,8 +117,20 @@ class _ShelfAppState extends State<ShelfApp> {
   late final ShelfState _state = widget.state;
 
   @override
+  void initState() {
+    super.initState();
+    // After the first frame, so a slow network never delays the shelf.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final updates = widget.updates;
+      if (updates != null) unawaited(updates.checkOnLaunch());
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ShelfScope(state: _state, child: const _ShelfMaterialApp());
+    final app = ShelfScope(state: _state, child: const _ShelfMaterialApp());
+    final updates = widget.updates;
+    return updates == null ? app : UpdateScope(updates: updates, child: app);
   }
 }
 
@@ -105,6 +145,7 @@ class _ShelfMaterialApp extends StatelessWidget {
     return MaterialApp(
       title: 'Shelf',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const ShelfScrollBehavior(),
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: state.appearance.themeMode,
@@ -114,6 +155,44 @@ class _ShelfMaterialApp extends StatelessWidget {
               onRetry: () => state.init(),
             )
           : const ShelfRootScreen(),
+    );
+  }
+}
+
+/// The technical text of a startup failure, hidden until asked for.
+///
+/// Readers get plain language first; a raw exception ("DatabaseException(...)")
+/// as the headline message is alarming and meaningless to them, but worth
+/// having one tap away for a bug report.
+@visibleForTesting
+class StartupErrorDetails extends StatefulWidget {
+  const StartupErrorDetails({super.key, required this.error});
+
+  final Object error;
+
+  @override
+  State<StartupErrorDetails> createState() => _StartupErrorDetailsState();
+}
+
+class _StartupErrorDetailsState extends State<StartupErrorDetails> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        TextButton(
+          onPressed: () => setState(() => _open = !_open),
+          child: Text(_open ? 'Hide details' : 'Show details'),
+        ),
+        if (_open)
+          SelectableText(
+            '${widget.error}',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: context.c.inkSecondary),
+          ),
+      ],
     );
   }
 }
@@ -135,11 +214,7 @@ class _InitErrorScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.storage_outlined,
-                  size: 56,
-                  color: context.c.navInactive,
-                ),
+                Icon(AppIcons.tray, size: 56, color: context.c.navInactive),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
                   'Could not load your shelf',
@@ -148,10 +223,12 @@ class _InitErrorScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '$error',
+                  'Your books and notes are still on this device. '
+                  'Try again; if this keeps happening, restart Shelf.',
                   style: Theme.of(context).textTheme.bodyMedium,
                   textAlign: TextAlign.center,
                 ),
+                StartupErrorDetails(error: error),
                 const SizedBox(height: AppSpacing.lg),
                 ElevatedButton(onPressed: onRetry, child: const Text('Retry')),
               ],
@@ -204,6 +281,7 @@ class _ShelfStartupFailureAppState extends State<ShelfStartupFailureApp> {
     return MaterialApp(
       title: 'Shelf',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const ShelfScrollBehavior(),
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       home: Scaffold(
@@ -222,10 +300,13 @@ class _ShelfStartupFailureAppState extends State<ShelfStartupFailureApp> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    '$error',
+                    "Shelf couldn't open its storage on this device. "
+                    'Nothing has been deleted. Try again; if this keeps '
+                    'happening, restart your device.',
                     style: Theme.of(context).textTheme.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
+                  StartupErrorDetails(error: error),
                   const SizedBox(height: AppSpacing.lg),
                   ElevatedButton(
                     onPressed: _retrying ? null : _retry,
@@ -233,7 +314,9 @@ class _ShelfStartupFailureAppState extends State<ShelfStartupFailureApp> {
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator.adaptive(
+                              strokeWidth: 2,
+                            ),
                           )
                         : const Text('Retry'),
                   ),
@@ -254,258 +337,210 @@ class ShelfRootScreen extends StatefulWidget {
   State<ShelfRootScreen> createState() => _ShelfRootScreenState();
 }
 
+/// The iOS tab structure: one navigation stack per tab, so the tab bar stays
+/// on screen as the reader drills into a book, and each tab remembers where
+/// the reader left it.
+///
+/// - Tapping the selected tab pops its stack to the root; tapping it again at
+///   the root scrolls that screen back to the top.
+/// - Android's back gesture pops the current tab's stack first, then returns
+///   to Home, and only then leaves the app.
 class _ShelfRootScreenState extends State<ShelfRootScreen> {
-  int _selectedIndex = 0;
-  String? _sourceFilter;
+  static const _home = 0;
+  static const _shelf = 1;
 
-  List<Widget> get _screens => [
-    const HomeScreen(),
-    ShelfScreen(
-      sourceFilter: _sourceFilter,
-      onClearSourceFilter: _clearSourceFilter,
+  static const _items = [
+    ShelfTabItem(
+      label: 'Home',
+      icon: AppIcons.house,
+      activeIcon: AppIcons.houseFill,
     ),
-    const QuotesScreen(),
-    const AnalyticsScreen(),
-    ProfileScreen(onOpenShelf: _openShelf, onSourceSelected: _openSource),
+    ShelfTabItem(
+      label: 'Shelf',
+      icon: AppIcons.book,
+      activeIcon: AppIcons.bookFill,
+    ),
+    ShelfTabItem(
+      label: 'Analytics',
+      icon: AppIcons.chartBar,
+      activeIcon: AppIcons.chartBarFill,
+    ),
+    ShelfTabItem(
+      label: 'Profile',
+      icon: AppIcons.person,
+      activeIcon: AppIcons.personFill,
+    ),
   ];
 
-  void _openShelf() => setState(() => _selectedIndex = 1);
+  int _selectedIndex = _home;
+  final ValueNotifier<String?> _sourceFilter = ValueNotifier(null);
+  final _navigators = List.generate(
+    _items.length,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+  final _scrolls = List.generate(_items.length, (_) => ScrollController());
+  late final _observers = List.generate(
+    _items.length,
+    (_) => _StackObserver(_onStackChanged),
+  );
 
-  void _openSource(String source) {
-    setState(() {
-      _selectedIndex = 1;
-      _sourceFilter = source;
+  @override
+  void dispose() {
+    _sourceFilter.dispose();
+    for (final controller in _scrolls) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  NavigatorState? get _activeNavigator =>
+      _navigators[_selectedIndex].currentState;
+
+  void _onStackChanged() {
+    // Observers fire during a navigator's own build/transition; rebuild after
+    // it so the back handler sees the new stack depth.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
     });
   }
 
-  void _clearSourceFilter() => setState(() => _sourceFilter = null);
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(index: _selectedIndex, children: _screens),
-      bottomNavigationBar: _ShelfBottomNav(
-        selectedIndex: _selectedIndex,
-        onTap: (index) => setState(() => _selectedIndex = index),
-      ),
-    );
+  void _select(int index) {
+    if (index == _selectedIndex) {
+      final navigator = _activeNavigator;
+      if (navigator != null && navigator.canPop()) {
+        navigator.popUntil((route) => route.isFirst);
+      } else {
+        _scrollToTop(index);
+      }
+      return;
+    }
+    Haptics.selection();
+    setState(() => _selectedIndex = index);
   }
-}
 
-class _ShelfBottomNav extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onTap;
+  void _scrollToTop(int index) {
+    final controller = _scrolls[index];
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    for (final position in controller.positions) {
+      if (reduceMotion) {
+        position.jumpTo(position.minScrollExtent);
+      } else {
+        // Fire-and-forget: a newer gesture may interrupt the animation.
+        unawaited(
+          position.animateTo(
+            position.minScrollExtent,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    }
+  }
 
-  const _ShelfBottomNav({required this.selectedIndex, required this.onTap});
+  void _openShelf() {
+    _navigators[_shelf].currentState?.popUntil((route) => route.isFirst);
+    setState(() => _selectedIndex = _shelf);
+  }
+
+  void _openSource(String source) {
+    _sourceFilter.value = source;
+    _openShelf();
+  }
+
+  void _clearSourceFilter() => _sourceFilter.value = null;
+
+  Widget _root(int index) => switch (index) {
+    0 => const HomeScreen(),
+    1 => ValueListenableBuilder<String?>(
+      valueListenable: _sourceFilter,
+      builder: (_, source, _) => ShelfScreen(
+        sourceFilter: source,
+        onClearSourceFilter: _clearSourceFilter,
+      ),
+    ),
+    2 => const AnalyticsScreen(),
+    _ => ProfileScreen(onOpenShelf: _openShelf, onSourceSelected: _openSource),
+  };
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    final highContrast = MediaQuery.highContrastOf(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          AppSpacing.xs,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadii.xl),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: highContrast
-                    ? ColoredBox(color: c.sheet)
-                    : BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                        child: ColoredBox(color: c.navigationGlass),
+    final canPopTab = _activeNavigator?.canPop() ?? false;
+    return PopScope(
+      canPop: !canPopTab && _selectedIndex == _home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (canPopTab) {
+          unawaited(_activeNavigator!.maybePop());
+        } else {
+          setState(() => _selectedIndex = _home);
+        }
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (var i = 0; i < _items.length; i++)
+              Offstage(
+                offstage: i != _selectedIndex,
+                child: TickerMode(
+                  enabled: i == _selectedIndex,
+                  child: FocusScope(
+                    canRequestFocus: i == _selectedIndex,
+                    // Nested navigators must not drive the system back
+                    // gesture themselves; the PopScope above owns it.
+                    child: NotificationListener<NavigationNotification>(
+                      onNotification: (_) => true,
+                      child: PrimaryScrollController(
+                        controller: _scrolls[i],
+                        child: CupertinoTabView(
+                          navigatorKey: _navigators[i],
+                          navigatorObservers: [_observers[i]],
+                          builder: (_) => _root(i),
+                        ),
                       ),
-              ),
-              SizedBox(
-                height: AppSpacing.bottomNavHeight,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final slotWidth = constraints.maxWidth / 5;
-                    return Stack(
-                      children: [
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeInOutCubic,
-                          left: selectedIndex * slotWidth + AppSpacing.xs,
-                          top: AppSpacing.sm,
-                          bottom: AppSpacing.sm,
-                          width: slotWidth - AppSpacing.sm,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            child: highContrast
-                                ? ColoredBox(color: c.primaryContainer)
-                                : BackdropFilter(
-                                    filter: ImageFilter.blur(
-                                      sigmaX: 10,
-                                      sigmaY: 10,
-                                    ),
-                                    child: ColoredBox(
-                                      color: c.navigationIndicatorGlass,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _NavItem(
-                                icon: Icons.home_outlined,
-                                activeIcon: Icons.home,
-                                label: 'Home',
-                                isSelected: selectedIndex == 0,
-                                onTap: () => onTap(0),
-                              ),
-                            ),
-                            Expanded(
-                              child: _NavItem(
-                                icon: Icons.book_outlined,
-                                activeIcon: Icons.book,
-                                label: 'Shelf',
-                                isSelected: selectedIndex == 1,
-                                onTap: () => onTap(1),
-                              ),
-                            ),
-                            Expanded(
-                              child: _NavItem(
-                                icon: Icons.format_quote_outlined,
-                                activeIcon: Icons.format_quote_rounded,
-                                label: 'Quotes',
-                                isSelected: selectedIndex == 2,
-                                onTap: () => onTap(2),
-                              ),
-                            ),
-                            Expanded(
-                              child: _NavItem(
-                                icon: Icons.bar_chart_outlined,
-                                activeIcon: Icons.bar_chart,
-                                label: 'Analytics',
-                                isSelected: selectedIndex == 3,
-                                onTap: () => onTap(3),
-                              ),
-                            ),
-                            Expanded(
-                              child: _NavItem(
-                                icon: Icons.person_outline,
-                                activeIcon: Icons.person,
-                                label: 'Profile',
-                                isSelected: selectedIndex == 4,
-                                onTap: () => onTap(4),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadii.xl),
-                      border: Border.all(color: c.border),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
+        ),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const UpdateBanner(),
+            ShelfTabBar(
+              items: _items,
+              currentIndex: _selectedIndex,
+              onTap: _select,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final IconData activeIcon;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
+/// Reports any change to a tab's navigation stack.
+class _StackObserver extends NavigatorObserver {
+  _StackObserver(this.onChanged);
 
-  const _NavItem({
-    required this.icon,
-    required this.activeIcon,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
+  final VoidCallback onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.c;
-    // Semantic, so the selected tab follows the theme. The dark palette
-    // lightens its primary for contrast; a fixed light-mode constant here left
-    // the active icon the wrong shade in dark mode.
-    final activeColor = colors.primary;
-    final inactiveColor = colors.navInactive;
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
 
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: label,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // A full label belongs beside the selected icon only when it fits.
-          // On narrow phones the icon remains discoverable through its semantic
-          // label instead of shrinking the reader's text to make chrome fit.
-          final labelPainter = TextPainter(
-            text: TextSpan(text: label, style: AppTextStyles.labelSmall),
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          )..layout();
-          final labelWidth =
-              22 + AppSpacing.xs + labelPainter.width + AppSpacing.sm * 2;
-          final showLabel = isSelected && constraints.maxWidth >= labelWidth;
-          return InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              height: AppSpacing.bottomNavHeight,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isSelected ? AppSpacing.sm : 0,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isSelected ? activeIcon : icon,
-                        color: isSelected ? activeColor : inactiveColor,
-                        size: 22,
-                      ),
-                      if (showLabel) ...[
-                        const SizedBox(width: AppSpacing.xs),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          style: AppTextStyles.labelSmall.copyWith(
-                            color: activeColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      onChanged();
 }

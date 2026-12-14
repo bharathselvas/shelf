@@ -133,16 +133,18 @@ void main() {
       expect(find.text('2h'), findsWidgets);
 
       // Sessions from two months ago: "this month" must drop them, but
-      // "all time" must not.
-      await sessions.addSession(
-        ReadingSession(
-          id: 's3',
+      // "all time" must not. Recorded through the state, as the app does, so
+      // the library revision moves and the screen re-reads.
+      expect(
+        await state.addSession(
           bookId: 'b1',
-          startedAt: DateTime(2026, 8, 1, 10).toUtc(),
-          endedAt: DateTime(2026, 8, 1, 11).toUtc(),
+          startTime: DateTime(2026, 8, 1, 10),
+          endTime: DateTime(2026, 8, 1, 11),
           startPage: 0,
           endPage: 100,
         ),
+        isTrue,
+        reason: state.lastFailureMessage,
       );
 
       await tester.tap(find.text('Month').first);

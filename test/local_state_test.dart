@@ -4,7 +4,9 @@ import 'package:shelf/data/local/local_database.dart';
 import 'package:shelf/data/local/local_profile_repository.dart';
 import 'package:shelf/data/local/local_settings_repository.dart';
 import 'package:shelf/data/local/local_shelf_repository.dart';
+
 import 'helpers/mock/mock_book_repository.dart';
+
 import 'package:shelf/data/transfer/shelf_transfer_service.dart';
 import 'package:shelf/domain/models/user_profile.dart';
 import 'package:shelf/domain/models/book.dart';
@@ -120,4 +122,3 @@ void main() {
     });
   });
 }
-

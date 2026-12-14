@@ -309,7 +309,11 @@ class ShelfTransferService {
       _db.execute('DELETE FROM book_reviews');
       _db.execute('DELETE FROM shelf_entries');
       _db.execute('DELETE FROM books');
-      _db.execute('DELETE FROM settings');
+      // The API key and daily goal belong to this device, not to the backup.
+      _db.execute(
+        'DELETE FROM settings WHERE key NOT IN '
+        "('googleBooksApiKey', 'dailyGoalMinutes')",
+      );
 
       // Only touched when the backup actually carries an identity. A file with
       // no profile leaves the existing one in place rather than deleting it:
@@ -463,6 +467,23 @@ class ShelfTransferService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// An optional timestamp: absent or null is allowed (older backups did not
+  /// always carry one), but a value that is present and unparseable rejects the
+  /// import. Silently substituting "now" would reorder the reader's notes and
+  /// quotes without telling them.
+  DateTime? _optionalDate(Map<String, Object?> m, String key) {
+    final value = m[key];
+    if (value == null) return null;
+    final parsed = _parseDate(value);
+    if (parsed == null) {
+      throw ShelfImportException(
+        'invalidField',
+        '$key must be a valid timestamp or null.',
+      );
+    }
+    return parsed;
   }
 
   /// A required string field, or a rejected import.
@@ -860,7 +881,7 @@ class ShelfTransferService {
       final bookId = _resolveBook(m, knownBookIds);
       final text = _required(m, 'text');
       final page = _optionalPage(m);
-      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      final created = _optionalDate(m, 'createdAt') ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
         throw const ShelfImportException('duplicateData', 'Duplicate note id.');
       }
@@ -872,7 +893,7 @@ class ShelfTransferService {
             text: text,
             page: page,
             createdAt: created.toUtc(),
-            updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
+            updatedAt: (_optionalDate(m, 'updatedAt') ?? created).toUtc(),
           ),
         );
       } on ArgumentError {
@@ -893,7 +914,7 @@ class ShelfTransferService {
       final m = _asMap(item, 'personal quote');
       final id = _required(m, 'id');
       final text = _required(m, 'text');
-      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      final created = _optionalDate(m, 'createdAt') ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
         throw const ShelfImportException(
           'duplicateData',
@@ -907,7 +928,7 @@ class ShelfTransferService {
             text: text,
             isFavorite: _optionalBool(m, 'isFavorite'),
             createdAt: created.toUtc(),
-            updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
+            updatedAt: (_optionalDate(m, 'updatedAt') ?? created).toUtc(),
           ),
         );
       } on ArgumentError {
@@ -930,7 +951,7 @@ class ShelfTransferService {
       final id = _required(m, 'id');
       final bookId = _resolveBook(m, knownBookIds);
       final page = _requiredInt(m, 'page');
-      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      final created = _optionalDate(m, 'createdAt') ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
         throw const ShelfImportException(
           'duplicateData',
@@ -967,7 +988,7 @@ class ShelfTransferService {
       final bookId = _resolveBook(m, knownBookIds);
       final text = _required(m, 'text');
       final page = _optionalPage(m);
-      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      final created = _optionalDate(m, 'createdAt') ?? DateTime.now().toUtc();
       if (!seen.add(id)) {
         throw const ShelfImportException(
           'duplicateData',
@@ -983,7 +1004,7 @@ class ShelfTransferService {
             page: page,
             isFavorite: _optionalBool(m, 'isFavorite'),
             createdAt: created.toUtc(),
-            updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
+            updatedAt: (_optionalDate(m, 'updatedAt') ?? created).toUtc(),
           ),
         );
       } on ArgumentError {
@@ -1016,7 +1037,7 @@ class ShelfTransferService {
           'More than one rating for the same book.',
         );
       }
-      final created = _parseDate(m['createdAt']) ?? DateTime.now().toUtc();
+      final created = _optionalDate(m, 'createdAt') ?? DateTime.now().toUtc();
       try {
         reviews.add(
           Review(
@@ -1024,7 +1045,7 @@ class ShelfTransferService {
             rating: rating,
             review: _optionalString(m, 'review'),
             createdAt: created.toUtc(),
-            updatedAt: (_parseDate(m['updatedAt']) ?? created).toUtc(),
+            updatedAt: (_optionalDate(m, 'updatedAt') ?? created).toUtc(),
           ),
         );
       } on ArgumentError {

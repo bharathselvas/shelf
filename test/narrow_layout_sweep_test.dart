@@ -240,7 +240,7 @@ void main() {
         await tester.pumpWidget(_wrap(state, const ShelfScreen()));
         await tester.pumpAndSettle();
 
-        final grid = tester.widget<GridView>(find.byType(GridView));
+        final grid = tester.widget<SliverGrid>(find.byType(SliverGrid));
         final delegate =
             grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
         expect(delegate.crossAxisCount, expectedColumns);

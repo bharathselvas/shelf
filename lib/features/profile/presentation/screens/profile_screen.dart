@@ -1,16 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
+import '../../../../core/images/avatar_store.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../../domain/models/user_profile.dart';
 import '../../../goals/presentation/screens/goals_screen.dart';
+import '../../../quotes/presentation/screens/quotes_screen.dart';
 import '../../../session/presentation/screens/reading_history_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../widgets/profile_dashboard.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_avatar.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 /// Profile: the reader, their real reading statistics, and where to go next.
 ///
@@ -85,6 +92,7 @@ class _ProfileHeader extends StatelessWidget {
   Future<void> _edit(BuildContext context) async {
     final shelf = ShelfScope.read(context);
     final saved = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => _ProfileEditorSheet(initial: shelf.profile),
@@ -114,26 +122,10 @@ class _ProfileHeader extends StatelessWidget {
                 Semantics(
                   label: 'Profile picture for ${user.name}',
                   excludeSemantics: true,
-                  child: CircleAvatar(
+                  child: ShelfAvatar(
+                    name: user.name,
+                    avatarUrl: user.avatarUrl,
                     radius: 44,
-                    backgroundColor: c.primaryContainer,
-                    backgroundImage: user.avatarUrl.isEmpty
-                        ? null
-                        : NetworkImage(user.avatarUrl),
-                    // A dead URL must not take the header down; the placeholder
-                    // circle is a perfectly good fallback.
-                    onBackgroundImageError: user.avatarUrl.isEmpty
-                        ? null
-                        : (_, _) {},
-                    child: user.avatarUrl.isEmpty
-                        ? Text(
-                            _initials(user.name),
-                            style: AppTextStyles.headlineMedium.copyWith(
-                              color: c.onPrimaryContainer,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          )
-                        : null,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -158,20 +150,15 @@ class _ProfileHeader extends StatelessWidget {
           Positioned(
             top: 0,
             right: 0,
-            child: PopupMenuButton<String>(
+            child: ShelfMoreButton<String>(
               tooltip: 'Profile options',
-              icon: const Icon(Icons.more_horiz),
-              itemBuilder: (_) => [
-                if (editable)
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Text('Edit profile'),
-                  ),
-                const PopupMenuItem(value: 'settings', child: Text('Settings')),
+              actions: () => [
+                if (editable) const ShelfAction('edit', 'Edit profile'),
+                const ShelfAction('settings', 'Settings'),
               ],
               onSelected: (value) {
                 if (value == 'edit') {
-                  _edit(context);
+                  unawaited(_edit(context));
                 } else {
                   Navigator.push(
                     context,
@@ -185,24 +172,12 @@ class _ProfileHeader extends StatelessWidget {
       ),
     );
   }
-
-  /// Up to two initials, so an unnamed-but-titled profile still reads as a
-  /// person rather than a blank circle.
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    if (words.isEmpty) return '?';
-    if (words.length == 1) {
-      return words.first.characters.first.toUpperCase();
-    }
-    return (words.first.characters.first + words.last.characters.first)
-        .toUpperCase();
-  }
 }
 
-/// Renames the reader and optionally sets an avatar.
+/// Renames the reader and optionally sets a profile photo from the gallery.
 ///
 /// Persisted through [ShelfState.saveProfile]; a rejected value (blank name,
-/// non-http avatar address) is reported inline rather than silently dropped.
+/// an unusable photo) is reported inline rather than silently dropped.
 class _ProfileEditorSheet extends StatefulWidget {
   final UserProfile initial;
 
@@ -216,18 +191,57 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   late final TextEditingController _name = TextEditingController(
     text: widget.initial.name,
   );
-  late final TextEditingController _avatar = TextEditingController(
-    text: widget.initial.avatarUrl,
-  );
+  late String _avatar = widget.initial.avatarUrl;
 
   bool _busy = false;
   String? _error;
 
+  ShelfState? _shelf;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shelf = ShelfScope.read(context);
+  }
+
   @override
   void dispose() {
     _name.dispose();
-    _avatar.dispose();
+    // Whatever was saved — or the photo kept from before, on Cancel — is the
+    // only one that stays on disk.
+    final kept = _shelf?.profile.avatarUrl;
+    if (kept != null) unawaited(AvatarStore.prune(keepUri: kept));
     super.dispose();
+  }
+
+  Future<void> _changePhoto() async {
+    final hasPhoto = _avatar.isNotEmpty;
+    final choice = hasPhoto
+        ? await showShelfActions<String>(
+            context,
+            title: 'Profile photo',
+            actions: const [
+              ShelfAction('choose', 'Choose from Gallery'),
+              ShelfAction('remove', 'Remove Photo', destructive: true),
+            ],
+          )
+        : 'choose';
+    if (!mounted || choice == null) return;
+    if (choice == 'remove') {
+      setState(() => _avatar = '');
+      return;
+    }
+    try {
+      final uri = await AvatarStore.pick();
+      if (!mounted || uri == null) return;
+      setState(() {
+        _avatar = uri;
+        _error = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'That photo could not be opened. Try another.');
+    }
   }
 
   Future<void> _save() async {
@@ -237,10 +251,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
       _error = null;
     });
     final shelf = ShelfScope.read(context);
-    final ok = await shelf.saveProfile(
-      name: _name.text,
-      avatarUrl: _avatar.text,
-    );
+    final ok = await shelf.saveProfile(name: _name.text, avatarUrl: _avatar);
     if (!mounted) return;
     if (ok) {
       Navigator.pop(context, true);
@@ -287,9 +298,48 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   style: AppTextStyles.headlineSmall.copyWith(color: c.ink),
                 ),
                 const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: _avatar.isEmpty
+                          ? 'Choose a profile photo'
+                          : 'Change profile photo',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        onTap: _busy ? null : _changePhoto,
+                        child: ShelfAvatar(
+                          name: _name.text,
+                          avatarUrl: _avatar,
+                          radius: 36,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextButton(
+                            onPressed: _busy ? null : _changePhoto,
+                            child: Text(
+                              _avatar.isEmpty ? 'Choose Photo' : 'Change Photo',
+                            ),
+                          ),
+                          Text(
+                            'From your gallery. Stays on this device.',
+                            style: AppTextStyles.caption.copyWith(
+                              color: c.inkSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
                 TextField(
                   controller: _name,
-                  autofocus: true,
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   maxLength: 40,
@@ -300,19 +350,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                         'Shown on your Profile screen. Stays on this device.',
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: _avatar,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.done,
-                  enabled: !_busy,
-                  decoration: const InputDecoration(
-                    labelText: 'Avatar image address (optional)',
-                    helperText:
-                        'An http or https link. Leave blank to use initials.',
-                  ),
-                  onSubmitted: (_) => _save(),
-                ),
+                const SizedBox(height: AppSpacing.lg),
                 if (_error != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Semantics(
@@ -342,7 +380,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(
+                                child: CircularProgressIndicator.adaptive(
                                   strokeWidth: 2,
                                 ),
                               )
@@ -380,7 +418,7 @@ class _PreferencesSection extends StatelessWidget {
         if (shelf.currentlyReading case final book?)
           _PrefRow(
             label: 'Currently reading: ${book.title}',
-            icon: Icons.menu_book_outlined,
+            icon: AppIcons.book,
             subtitle: book.progressLabel,
             onTap: () => Navigator.push(
               context,
@@ -390,7 +428,7 @@ class _PreferencesSection extends StatelessWidget {
         if (shelf.sessionsSupported)
           _PrefRow(
             label: 'Reading history',
-            icon: Icons.history_rounded,
+            icon: AppIcons.clock,
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ReadingHistoryScreen()),
@@ -399,15 +437,25 @@ class _PreferencesSection extends StatelessWidget {
         if (shelf.libraryContentSupported)
           _PrefRow(
             label: 'Reading goals',
-            icon: Icons.flag_outlined,
+            icon: AppIcons.flag,
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const GoalsScreen()),
             ),
           ),
+        if (shelf.libraryContentSupported)
+          _PrefRow(
+            label: 'Quotes',
+            icon: AppIcons.quoteBubble,
+            subtitle: 'Browse and share your saved words',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const QuotesScreen()),
+            ),
+          ),
         _PrefRow(
           label: 'Settings',
-          icon: Icons.palette_outlined,
+          icon: AppIcons.paintbrush,
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -471,7 +519,7 @@ class _PrefRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, size: 20, color: c.inkTertiary),
+            Icon(AppIcons.chevronRight, size: 20, color: c.inkTertiary),
           ],
         ),
       ),

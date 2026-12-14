@@ -185,12 +185,8 @@ class SessionTotals {
       other.booksRead == booksRead;
 
   @override
-  int get hashCode => Object.hash(
-    sessionCount,
-    pagesRead,
-    readingDuration,
-    booksRead,
-  );
+  int get hashCode =>
+      Object.hash(sessionCount, pagesRead, readingDuration, booksRead);
 
   @override
   String toString() =>
@@ -302,10 +298,7 @@ class ReadingAnalytics {
   ReadingSummary get summary => ReadingSummary(
     sessionCount: sessions.length,
     pagesRead: sessions.fold(0, (sum, s) => sum + s.pagesRead),
-    readingDuration: sessions.fold(
-      Duration.zero,
-      (sum, s) => sum + s.duration,
-    ),
+    readingDuration: sessions.fold(Duration.zero, (sum, s) => sum + s.duration),
     booksRead: perBook.length,
     activeDays: daily.where((d) => !d.isEmpty).length,
   );
@@ -314,10 +307,7 @@ class ReadingAnalytics {
   ReadingSummary get allTime => ReadingSummary(
     sessionCount: sessions.length,
     pagesRead: sessions.fold(0, (sum, s) => sum + s.pagesRead),
-    readingDuration: sessions.fold(
-      Duration.zero,
-      (sum, s) => sum + s.duration,
-    ),
+    readingDuration: sessions.fold(Duration.zero, (sum, s) => sum + s.duration),
     booksRead: perBook.length,
     activeDays: daily.where((d) => !d.isEmpty).length,
   );
@@ -399,7 +389,8 @@ String localDayKey(DateTime local) =>
     '${local.day.toString().padLeft(2, '0')}';
 
 /// Local midnight for the day containing [local].
-DateTime localDayFloor(DateTime local) => DateTime(local.year, local.month, local.day);
+DateTime localDayFloor(DateTime local) =>
+    DateTime(local.year, local.month, local.day);
 
 /// Local midnight of the day before [local]'s day.
 DateTime localDayBefore(DateTime local) => DateTime(

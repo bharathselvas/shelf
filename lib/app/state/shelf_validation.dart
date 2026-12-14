@@ -19,7 +19,7 @@ enum ShelfValidationError {
   alreadyOnShelf('That book is already on your shelf.'),
   invalidStatusTransition('That change is not allowed from this status.'),
   invalidRating('Choose a rating between 1 and 5 stars.'),
-  invalidAvatarUrl('That image address is not a valid URL.'),
+  invalidAvatarUrl('That photo could not be used. Try choosing it again.'),
   emptyProfileName('Enter a name for your profile.'),
   invalidAcquisitionDetails('Check the source, price, and currency.'),
   invalidBookLength('Enter a page count greater than zero.'),

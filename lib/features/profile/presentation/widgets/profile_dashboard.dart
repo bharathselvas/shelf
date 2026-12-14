@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/state/book_content.dart';
@@ -22,6 +21,8 @@ import '../../../session/presentation/screens/reading_session_screen.dart';
 import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../shelf/presentation/screens/shelf_screen.dart';
 import 'reading_heatmap.dart';
+import '../../../../core/platform/haptics.dart';
+import '../../../../core/theme/app_icons.dart';
 
 class ProfileDashboard extends StatefulWidget {
   const ProfileDashboard({super.key, this.onOpenShelf, this.onSourceSelected});
@@ -99,7 +100,7 @@ class _ProfileDashboardState extends State<ProfileDashboard> {
         if (data == null) {
           return const SizedBox(
             height: 120,
-            child: Center(child: CircularProgressIndicator()),
+            child: Center(child: CircularProgressIndicator.adaptive()),
           );
         }
 
@@ -116,15 +117,15 @@ class _ProfileDashboardState extends State<ProfileDashboard> {
             _TodayGoalCard(
               streak: data.streak,
               minutesToday: minutesToday,
-              goalMinutes: 20,
-              onOpenShelf: widget.onOpenShelf,
+              goalMinutes: shelf.dailyGoalMinutes,
             ),
             const SizedBox(height: AppSpacing.xxl),
             ReadingHeatmap(
               sessions: data.analytics.sessions,
               library: library,
               now: now,
-              goalMinutes: 20,
+              goalMinutes: shelf.dailyGoalMinutes,
+              firstYear: int.tryParse(shelf.profile.memberSinceYear ?? ''),
               onStart: () => _startReading(shelf),
             ),
             const SizedBox(height: AppSpacing.xxl),
@@ -147,7 +148,7 @@ class _ProfileDashboardState extends State<ProfileDashboard> {
   }
 
   void _openSource(BuildContext context, String source) {
-    HapticFeedback.selectionClick();
+    Haptics.selection();
     final callback = widget.onSourceSelected;
     if (callback != null) {
       callback(source);
@@ -180,7 +181,7 @@ class _ProfileDashboardState extends State<ProfileDashboard> {
       return;
     }
 
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.medium();
     if (active == null) {
       final started = await shelf.startReadingSession(book.id);
       if (!mounted) return;
@@ -216,34 +217,25 @@ class _ProfileData {
   final List<ReadingInsight> insights;
 }
 
-class _TodayGoalCard extends StatefulWidget {
+class _TodayGoalCard extends StatelessWidget {
   const _TodayGoalCard({
     required this.streak,
     required this.minutesToday,
     required this.goalMinutes,
-    this.onOpenShelf,
   });
 
   final ReadingStreak streak;
   final int minutesToday;
   final int goalMinutes;
-  final VoidCallback? onOpenShelf;
-
-  @override
-  State<_TodayGoalCard> createState() => _TodayGoalCardState();
-}
-
-class _TodayGoalCardState extends State<_TodayGoalCard> {
-  bool _starting = false;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final goalMinutes = widget.goalMinutes;
-    final progress = (widget.minutesToday / goalMinutes).clamp(0.0, 1.0);
-    final subtitle = widget.streak.current == 0
+    final reached = minutesToday >= goalMinutes;
+    final progress = (minutesToday / goalMinutes).clamp(0.0, 1.0);
+    final subtitle = streak.current == 0
         ? 'Your first session starts your streak.'
-        : widget.minutesToday == 0
+        : minutesToday == 0
         ? 'A little reading today keeps your streak going.'
         : 'You are building a reading rhythm.';
 
@@ -251,7 +243,6 @@ class _TodayGoalCardState extends State<_TodayGoalCard> {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.xl),
       ),
       child: Column(
@@ -260,15 +251,15 @@ class _TodayGoalCardState extends State<_TodayGoalCard> {
           Row(
             children: [
               Icon(
-                Icons.local_fire_department_rounded,
-                color: widget.streak.current > 0 ? c.success : c.inkTertiary,
+                AppIcons.flameFill,
+                color: streak.current > 0 ? c.success : c.inkTertiary,
                 size: 22,
               ),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
-                  widget.streak.current > 0
-                      ? '${widget.streak.current}-day streak'
+                  streak.current > 0
+                      ? '${streak.current}-day streak'
                       : 'Start a reading streak',
                   style: AppTextStyles.titleMedium.copyWith(color: c.ink),
                   maxLines: 2,
@@ -277,149 +268,76 @@ class _TodayGoalCardState extends State<_TodayGoalCard> {
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final content = Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 76,
-                    height: 76,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        TweenAnimationBuilder<double>(
-                          tween: Tween(end: progress),
-                          duration: const Duration(milliseconds: 450),
-                          curve: Curves.easeOutCubic,
-                          builder: (context, value, child) =>
-                              CircularProgressIndicator(
-                                value: value,
-                                strokeWidth: 7,
-                                backgroundColor: c.track,
-                                color: c.primary,
-                              ),
-                        ),
-                        Text(
-                          '${widget.minutesToday}',
-                          style: AppTextStyles.titleLarge.copyWith(
-                            color: c.ink,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "TODAY'S $goalMinutes-MIN GOAL",
-                          style: AppTextStyles.labelSmall.copyWith(
-                            color: c.inkSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          '${widget.minutesToday} of $goalMinutes minutes',
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: c.ink,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          subtitle,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: c.inkSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-              final button = ElevatedButton.icon(
-                onPressed: _starting ? null : _startReading,
-                icon: const Icon(Icons.menu_book_outlined),
-                label: Text(_starting ? 'Starting…' : 'Read 10 min today'),
-              );
-
-              if (constraints.maxWidth < 430 ||
-                  MediaQuery.textScalerOf(context).scale(1) > 1.4) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 76,
+                height: 76,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    content,
-                    const SizedBox(height: AppSpacing.lg),
-                    button,
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: progress),
+                      duration: const Duration(milliseconds: 450),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, value, child) =>
+                          CircularProgressIndicator(
+                            value: value,
+                            strokeWidth: 7,
+                            backgroundColor: c.track,
+                            color: c.primary,
+                          ),
+                    ),
+                    Text(
+                      '$minutesToday',
+                      style: AppTextStyles.titleLarge.copyWith(
+                        color: c.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: content),
-                  const SizedBox(width: AppSpacing.md),
-                  button,
-                ],
-              );
-            },
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "TODAY'S $goalMinutes-MIN GOAL",
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: c.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      reached
+                          ? '$minutesToday minutes · goal met'
+                          : '$minutesToday of $goalMinutes minutes',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: c.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      subtitle,
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: c.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
-
-  Future<void> _startReading() async {
-    if (_starting) return;
-    final shelf = ShelfScope.read(context);
-    final active = shelf.activeSession;
-    final book = active == null
-        ? shelf.currentlyReading ??
-              (shelf.wantToReadBooks.isEmpty
-                  ? null
-                  : shelf.wantToReadBooks.first)
-        : shelf.bookById(active.bookId);
-
-    if (book == null || !shelf.sessionsSupported) {
-      widget.onOpenShelf?.call();
-      if (widget.onOpenShelf == null && mounted) {
-        await Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const ShelfScreen()));
-      }
-      return;
-    }
-
-    setState(() => _starting = true);
-    await HapticFeedback.mediumImpact();
-    if (active == null) {
-      final started = await shelf.startReadingSession(book.id);
-      if (!mounted) return;
-      if (!started) {
-        setState(() => _starting = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              shelf.lastFailureMessage ?? 'Could not start the session.',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReadingSessionScreen(bookId: book.id),
-      ),
-    );
-    if (mounted) setState(() => _starting = false);
-  }
 }
 
-/// Acquisition totals and the source-to-library filter entry point.
 class SourcesSummary extends StatefulWidget {
   const SourcesSummary({
     super.key,
@@ -455,7 +373,6 @@ class _SourcesSummaryState extends State<SourcesSummary> {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.xl),
       ),
       child: Column(
@@ -590,7 +507,7 @@ class _SourceRow extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(width: AppSpacing.xs),
-                Icon(Icons.chevron_right, size: 20, color: c.inkTertiary),
+                Icon(AppIcons.chevronRight, size: 20, color: c.inkTertiary),
               ],
             ),
           ),
@@ -636,7 +553,6 @@ class _WeeklyActivityChart extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.xl),
       ),
       child: Column(
@@ -773,7 +689,6 @@ class _YearActivityHeatmap extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.xl),
       ),
       child: Column(
@@ -975,11 +890,11 @@ class _Insights extends StatelessWidget {
   }
 
   IconData _insightIcon(InsightKind kind) => switch (kind) {
-    InsightKind.volume => Icons.auto_stories_outlined,
-    InsightKind.consistency => Icons.local_fire_department_outlined,
-    InsightKind.pace => Icons.speed_outlined,
-    InsightKind.preference => Icons.favorite_outline,
-    InsightKind.record => Icons.emoji_events_outlined,
+    InsightKind.volume => AppIcons.book,
+    InsightKind.consistency => AppIcons.flame,
+    InsightKind.pace => AppIcons.speedometer,
+    InsightKind.preference => AppIcons.heart,
+    InsightKind.record => AppIcons.rosette,
   };
 }
 

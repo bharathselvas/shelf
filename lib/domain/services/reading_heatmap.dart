@@ -38,6 +38,36 @@ int getIntensityLevel(int minutes, {int goalMinutes = 20}) {
   return 4;
 }
 
+/// The minutes that count as a "full" day on a reader's own heatmap: the
+/// 95th percentile of their non-zero days, so one marathon day does not wash
+/// every other day out to the palest shade. Zero when there is no reading.
+int heatScaleMax(Iterable<int> minutesPerDay) {
+  final active = minutesPerDay.where((m) => m > 0).toList()..sort();
+  if (active.isEmpty) return 0;
+  final index = ((active.length - 1) * 0.95).round();
+  return active[index];
+}
+
+/// GitHub-style intensity, 0–4, relative to the reader's own [scaleMax]
+/// (see [heatScaleMax]): their fullest days are the darkest square and the
+/// rest spread across the ramp in proportion. Any reading is at least 1.
+int relativeHeatLevel(int minutes, int scaleMax) {
+  if (minutes <= 0) return 0;
+  if (scaleMax <= 0) return 4;
+  return (minutes * 4 / scaleMax).ceil().clamp(1, 4);
+}
+
+/// The years a heatmap offers: from the first year with any reading up to
+/// [currentYear], newest first. Only the current year when there is none.
+List<int> heatmapYears(Iterable<String> dayKeys, int currentYear) {
+  var first = currentYear;
+  for (final key in dayKeys) {
+    final year = int.tryParse(key.split('-').first);
+    if (year != null && year < first) first = year;
+  }
+  return [for (var year = currentYear; year >= first; year--) year];
+}
+
 String heatmapDayKey(DateTime day) =>
     '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
 

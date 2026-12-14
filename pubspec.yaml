@@ -2,7 +2,7 @@ name: shelf
 description: "Shelf - Your personal reading companion"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.2.0+2
 
 environment:
   sdk: ^3.13.0
@@ -21,6 +21,8 @@ dependencies:
   screenshot: ^3.0.0
   share_plus: ^12.0.2
   intl: ^0.20.2
+  # SF Symbols-style icon font for the iOS look (Flutter team package).
+  cupertino_icons: ^1.0.9
 
 dev_dependencies:
   flutter_test:

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The one way Shelf says "this did not load".
 ///
@@ -42,9 +43,11 @@ class LoadFailure extends StatelessWidget {
     final c = context.c;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+      mainAxisAlignment: centered
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
       children: [
-        Icon(Icons.error_outline, size: 40, color: c.inkTertiary),
+        Icon(AppIcons.exclamationmarkCircle, size: 40, color: c.inkTertiary),
         const SizedBox(height: AppSpacing.md),
         Text(
           message,
@@ -62,10 +65,7 @@ class LoadFailure extends StatelessWidget {
           horizontal: AppSpacing.screenPadding,
           vertical: AppSpacing.xl,
         ),
-        child: Semantics(
-          liveRegion: true,
-          child: content,
-        ),
+        child: Semantics(liveRegion: true, child: content),
       ),
     );
   }
@@ -92,7 +92,7 @@ class InlineLoadFailure extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 16, color: c.danger),
+          Icon(AppIcons.exclamationmarkCircle, size: 16, color: c.danger),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(

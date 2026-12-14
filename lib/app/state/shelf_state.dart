@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/transfer/shelf_transfer_service.dart';
 import '../../domain/models/book.dart';
+import '../../domain/models/book_extras.dart';
 import '../../domain/models/reading_activity.dart';
 import '../../domain/models/reading_goal.dart';
 import '../../domain/models/reading_insights.dart';
@@ -15,6 +16,7 @@ import '../../domain/models/shelf_import.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/repositories/book_content_repositories.dart';
 import '../../domain/repositories/book_repository.dart';
+import '../../domain/repositories/book_search_key.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../../domain/repositories/reading_goal_repository.dart';
 import '../../domain/repositories/reading_session_repository.dart';
@@ -255,7 +257,10 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
       return false;
     }
     final avatar = avatarUrl?.trim();
-    if (avatar != null && avatar.isNotEmpty && !_isHttpUrl(avatar)) {
+    if (avatar != null &&
+        avatar.isNotEmpty &&
+        !_isHttpUrl(avatar) &&
+        !isLocalAvatarUri(avatar)) {
       // Caught here rather than at paint time: a bad address otherwise shows up
       // as a silently missing avatar with no explanation.
       _reject(ShelfValidationError.invalidAvatarUrl);
@@ -397,6 +402,157 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
     readingGoal = settings.readingGoal;
     _appearance =
         AppAppearance.fromStorageKey(settings.appearance) ?? _appearance;
+    _personalQuoteAuthor = settings.personalQuoteAuthor;
+    _quoteCardShowMark = settings.quoteCardShowMark;
+    _personalQuoteAuthors = Map.of(settings.personalQuoteAuthors);
+    _googleBooksApiKey = settings.googleBooksApiKey;
+    _dailyGoalMinutes = settings.dailyGoalMinutes;
+    final search = bookRepository;
+    if (search is ApiKeyConfigurable) {
+      (search as ApiKeyConfigurable).userApiKey = _googleBooksApiKey;
+    }
+  }
+
+  // ------------------------------------------------------- daily goal
+
+  int _dailyGoalMinutes = AppSettings.defaultDailyGoalMinutes;
+
+  int get dailyGoalMinutes => _dailyGoalMinutes;
+
+  static const int maxDailyGoalMinutes = 600;
+
+  /// Saves the daily reading goal. Values outside 1–[maxDailyGoalMinutes] are
+  /// rejected.
+  Future<bool> setDailyGoalMinutes(int minutes) async {
+    if (minutes < 1 || minutes > maxDailyGoalMinutes) return false;
+    try {
+      await settingsRepository?.setDailyGoalMinutes(minutes);
+    } catch (e) {
+      _lastError = e;
+      return false;
+    }
+    _dailyGoalMinutes = minutes;
+    _notify();
+    return true;
+  }
+
+  // ------------------------------------------------------- book search key
+
+  String _googleBooksApiKey = '';
+
+  /// The reader's own Google Books API key; empty if none.
+  String get googleBooksApiKey => _googleBooksApiKey;
+
+  /// Whether the book provider takes a key and it can be remembered.
+  bool get apiKeySupported =>
+      bookRepository is ApiKeyConfigurable && settingsRepository != null;
+
+  /// Tries [key] against the provider without saving it.
+  Future<ApiKeyCheck> checkGoogleBooksApiKey(String key) async {
+    final search = bookRepository;
+    if (search is! ApiKeyConfigurable) return ApiKeyCheck.unreachable;
+    try {
+      return await (search as ApiKeyConfigurable).validateApiKey(key);
+    } catch (e) {
+      _lastError = e;
+      return ApiKeyCheck.unreachable;
+    }
+  }
+
+  /// Saves the reader's key (trimmed; empty removes it) and uses it at once.
+  Future<bool> setGoogleBooksApiKey(String key) async {
+    final value = key.trim();
+    try {
+      await settingsRepository?.setGoogleBooksApiKey(value);
+    } catch (e) {
+      _lastError = e;
+      return false;
+    }
+    _googleBooksApiKey = value;
+    final search = bookRepository;
+    if (search is ApiKeyConfigurable) {
+      (search as ApiKeyConfigurable).userApiKey = value;
+    }
+    _notify();
+    return true;
+  }
+
+  Map<String, String> _personalQuoteAuthors = {};
+
+  /// The name signing the personal quote [quoteId]: its own, if one was set
+  /// for it, otherwise the default [personalQuoteAuthor]. Empty if neither.
+  String authorForPersonalQuote(String quoteId) =>
+      _personalQuoteAuthors[quoteId] ?? _personalQuoteAuthor;
+
+  /// Whether [quoteId] has a name of its own rather than the default.
+  bool hasOwnPersonalQuoteAuthor(String quoteId) =>
+      _personalQuoteAuthors.containsKey(quoteId);
+
+  /// Sets the author of one personal quote (trimmed, at most
+  /// [personalQuoteAuthorMaxLength] characters). Empty returns it to the
+  /// default name.
+  Future<bool> setPersonalQuoteAuthorFor(String quoteId, String author) async {
+    var value = author.trim();
+    if (value.length > personalQuoteAuthorMaxLength) {
+      value = value.substring(0, personalQuoteAuthorMaxLength).trimRight();
+    }
+    try {
+      await settingsRepository?.setPersonalQuoteAuthorFor(quoteId, value);
+    } catch (e) {
+      _lastError = e;
+      return false;
+    }
+    if (value.isEmpty) {
+      _personalQuoteAuthors.remove(quoteId);
+    } else {
+      _personalQuoteAuthors[quoteId] = value;
+    }
+    _notify();
+    return true;
+  }
+
+  String _personalQuoteAuthor = '';
+  bool _quoteCardShowMark = true;
+
+  /// The one name put on every share card of the reader's own quotes. Empty
+  /// until they choose one.
+  String get personalQuoteAuthor => _personalQuoteAuthor;
+
+  /// Whether quote share cards carry the Shelf mark. Remembered.
+  bool get quoteCardShowMark => _quoteCardShowMark;
+
+  /// The longest author name a card will set.
+  static const int personalQuoteAuthorMaxLength = 40;
+
+  /// Saves the author for personal quotes: trimmed, at most
+  /// [personalQuoteAuthorMaxLength] characters; empty clears it.
+  Future<bool> setPersonalQuoteAuthor(String author) async {
+    var value = author.trim();
+    if (value.length > personalQuoteAuthorMaxLength) {
+      value = value.substring(0, personalQuoteAuthorMaxLength).trimRight();
+    }
+    try {
+      await settingsRepository?.setPersonalQuoteAuthor(value);
+    } catch (e) {
+      _lastError = e;
+      return false;
+    }
+    _personalQuoteAuthor = value;
+    _notify();
+    return true;
+  }
+
+  /// Saves whether share cards show the Shelf mark.
+  Future<bool> setQuoteCardShowMark(bool show) async {
+    try {
+      await settingsRepository?.setQuoteCardShowMark(show);
+    } catch (e) {
+      _lastError = e;
+      return false;
+    }
+    _quoteCardShowMark = show;
+    _notify();
+    return true;
   }
 
   /// The reader's current local time. Every date comparison in the app is made
@@ -640,7 +796,33 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   /// Every session ever recorded, oldest first. Empty when unsupported.
   ///
   /// Throws on a storage failure; see [SessionCoordinator.allSessions].
-  Future<List<ReadingSession>> allSessions() => _sessions.allSessions();
+  ///
+  /// One read per library revision. Home, Shelf, Analytics and Profile all
+  /// ask for every session whenever the library changes, and SQLite answers
+  /// on the UI isolate, so four identical reads were four stalls. Every
+  /// session write notifies (bumping [revision]), which retires the cached
+  /// read; a failed read is dropped at once so a retry really retries. The
+  /// list is unmodifiable because it is shared between screens.
+  Future<List<ReadingSession>> allSessions() {
+    final cached = _sessionsRead;
+    if (cached != null && _sessionsReadRevision == _revision) return cached;
+    _sessionsReadRevision = _revision;
+    final read = _readSessionsOnce();
+    _sessionsRead = read;
+    return read;
+  }
+
+  Future<List<ReadingSession>>? _sessionsRead;
+  int _sessionsReadRevision = -1;
+
+  Future<List<ReadingSession>> _readSessionsOnce() async {
+    try {
+      return List.unmodifiable(await _sessions.allSessions());
+    } catch (_) {
+      _sessionsRead = null;
+      rethrow;
+    }
+  }
 
   // -------------------------------------------------- historical session CRUD
 
@@ -832,6 +1014,35 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   Future<BookContent> bookContent(String bookId) =>
       _content.bookContent(bookId);
 
+  /// Every quote saved from a book, in one read. Empty when unsupported.
+  ///
+  /// Throws on a storage failure, like [bookContent]: an empty list here would
+  /// tell the reader their quotes are gone. Use this rather than
+  /// [bookContent] per book when only quotes are needed — that is four
+  /// queries for every book on the shelf.
+  Future<List<Quote>> allQuotes() async {
+    final repo = quoteRepository;
+    if (repo == null) return const [];
+    try {
+      return await repo.allQuotes();
+    } catch (e) {
+      _lastError = e;
+      rethrow;
+    }
+  }
+
+  /// The reader's own quotes, not tied to a book. See [allQuotes].
+  Future<List<PersonalQuote>> allPersonalQuotes() async {
+    final repo = quoteRepository;
+    if (repo == null) return const [];
+    try {
+      return await repo.allPersonalQuotes();
+    } catch (e) {
+      _lastError = e;
+      rethrow;
+    }
+  }
+
   /// Adds a note. Blank text and negative pages are rejected before storage.
   Future<bool> addNote({
     required String bookId,
@@ -876,11 +1087,32 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   /// Deletes a quote.
   Future<bool> deleteQuote(String id) => _content.deleteQuote(id);
 
-  Future<bool> addPersonalQuote({required String text}) =>
-      _content.addPersonalQuote(text: text);
+  /// Saves a personal quote, signed with [author] when one is given.
+  Future<bool> addPersonalQuote({
+    required String text,
+    String author = '',
+  }) async {
+    final id = await _content.addPersonalQuote(text: text);
+    if (id == null) return false;
+    // The quote is saved either way; a name that fails to save can still be
+    // set from the share sheet.
+    if (author.trim().isNotEmpty) await setPersonalQuoteAuthorFor(id, author);
+    return true;
+  }
 
-  Future<bool> deletePersonalQuote(String id) =>
-      _content.deletePersonalQuote(id);
+  Future<bool> updatePersonalQuote({
+    required String id,
+    required String text,
+  }) => _content.updatePersonalQuote(id: id, text: text);
+
+  /// Deletes a personal quote, and the author chosen for it with it.
+  Future<bool> deletePersonalQuote(String id) async {
+    final deleted = await _content.deletePersonalQuote(id);
+    if (deleted && _personalQuoteAuthors.containsKey(id)) {
+      await setPersonalQuoteAuthorFor(id, '');
+    }
+    return deleted;
+  }
 
   Future<bool> setQuoteFavorite({
     required String id,
@@ -898,6 +1130,11 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   Future<bool> deleteReview(String bookId) => _content.deleteReview(bookId);
 
   // --------------------------------------------------------------- mutations
+
+  /// Mints an opaque identity for a book created entirely on this device.
+  /// Catalogue books retain their provider identity; locally created books
+  /// must never depend on connectivity or a provider response.
+  String newLocalBookId() => _ids.next('book');
 
   /// Adds [book] to the library as WANT_TO_READ.
   ///
@@ -1150,6 +1387,20 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
   ///
   /// Deliberately narrow: `NetworkImage` will not fetch anything else, so
   /// rejecting the rest here turns a mystery broken avatar into a clear message.
+  /// Whether [value] is a photo the reader picked, as saved by the avatar
+  /// store: a `file:` URI to `…/avatar/avatar-<n>.png` in the app's own
+  /// storage. Anything else under `file:` is refused, so a profile can never
+  /// point at an arbitrary file on the device.
+  static bool isLocalAvatarUri(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.scheme != 'file') return false;
+    final segments = uri.pathSegments;
+    return segments.length >= 2 &&
+        segments[segments.length - 2] == 'avatar' &&
+        RegExp(r'^avatar-\d+\.png$').hasMatch(segments.last) &&
+        !segments.contains('..');
+  }
+
   static bool _isHttpUrl(String value) {
     final uri = Uri.tryParse(value);
     return uri != null &&

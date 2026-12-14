@@ -93,6 +93,12 @@ android {
         debug {
             applicationIdSuffix = ".phase2qa"
         }
+        // Profile (AOT, release-speed) builds are for on-device QA: they share
+        // the debug key and the QA package, so they install over the debug
+        // build with its data and never collide with the real app.
+        maybeCreate("profile").apply {
+            applicationIdSuffix = ".phase2qa"
+        }
         release {
             // Intentionally NOT defaulted to the debug signing config. A release
             // build without proper credentials must fail loudly rather than

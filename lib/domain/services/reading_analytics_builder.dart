@@ -34,17 +34,14 @@ enum AnalyticsPeriod {
       AnalyticsPeriod.today => (from: day, to: day),
       // ISO weeks start Monday.
       AnalyticsPeriod.week => (
-          from: day.subtract(Duration(days: day.weekday - 1)),
-          to: day,
-        ),
+        from: day.subtract(Duration(days: day.weekday - 1)),
+        to: day,
+      ),
       AnalyticsPeriod.month => (
-          from: DateTime(nowLocal.year, nowLocal.month),
-          to: day,
-        ),
-      AnalyticsPeriod.year => (
-          from: DateTime(nowLocal.year),
-          to: day,
-        ),
+        from: DateTime(nowLocal.year, nowLocal.month),
+        to: day,
+      ),
+      AnalyticsPeriod.year => (from: DateTime(nowLocal.year), to: day),
       // All time has no lower bound of its own; the builder narrows it to the
       // reader's earliest session via [_effectiveAllTimeRange].
       AnalyticsPeriod.allTime => (from: DateTime(1970), to: day),
@@ -108,8 +105,7 @@ class ReadingAnalyticsBuilder {
           .add(const Duration(days: 1))
           .toUtc();
       return !start.isBefore(fromUtc) && start.isBefore(toUtc);
-    }).toList()
-      ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    }).toList()..sort((a, b) => a.startedAt.compareTo(b.startedAt));
 
     final perBook = groupByBook(inRange);
 
@@ -133,7 +129,10 @@ class ReadingAnalyticsBuilder {
     final byDay = <String, List<ReadingSession>>{};
     for (final session in sessions) {
       byDay
-          .putIfAbsent(localDayKey(localDayOfInstant(session.startedAt)), () => [])
+          .putIfAbsent(
+            localDayKey(localDayOfInstant(session.startedAt)),
+            () => [],
+          )
           .add(session);
     }
     final keys = byDay.keys.toList()..sort();
@@ -224,8 +223,7 @@ class ReadingAnalyticsBuilder {
       for (var month = 1; month <= 12; month++) {
         final key = '$year-${month.toString().padLeft(2, '0')}';
         dense.add(
-          totals[key] ??
-              MonthlyReadingStats(month: DateTime(year, month)),
+          totals[key] ?? MonthlyReadingStats(month: DateTime(year, month)),
         );
       }
     }
@@ -305,7 +303,9 @@ class ReadingAnalyticsBuilder {
           final startUtc = cursor.toUtc();
           final pages = analytics.sessions
               .where(
-                (s) => !s.startedAt.isBefore(startUtc) && s.startedAt.isBefore(end),
+                (s) =>
+                    !s.startedAt.isBefore(startUtc) &&
+                    s.startedAt.isBefore(end),
               )
               .fold(0, (sum, s) => sum + s.pagesRead);
           points.add(

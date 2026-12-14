@@ -1,5 +1,6 @@
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/repositories/book_repository.dart';
+
 import '../../fixtures/static_catalogue.dart';
 
 /// In-memory [BookRepository] over the static catalogue.

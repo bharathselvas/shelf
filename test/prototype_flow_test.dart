@@ -22,6 +22,7 @@ import 'package:shelf/features/settings/presentation/screens/settings_screen.dar
 import 'package:shelf/features/shelf/presentation/screens/shelf_screen.dart';
 import 'package:shelf/features/shelf/presentation/widgets/search_sheet.dart';
 import 'package:shelf/core/constants/app_spacing.dart';
+import 'package:shelf/core/theme/app_icons.dart';
 
 /// Application state on the in-memory backend, wired with every repository the
 /// local backend has so screens behave as they do on a device.
@@ -188,7 +189,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('GOOGLE_BOOKS_API_KEY'), findsOneWidget);
+      expect(find.textContaining('needs your own API key'), findsOneWidget);
       expect(find.text('Retry'), findsNothing);
     });
   });
@@ -400,7 +401,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await scrollAndTap(tester, find.text('Log pages manually'));
-      await tester.tap(find.byIcon(Icons.add).last);
+      await tester.tap(find.byIcon(AppIcons.add).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -416,7 +417,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await scrollAndTap(tester, find.text('Log pages manually'));
-      await tester.tap(find.byIcon(Icons.remove).last);
+      await tester.tap(find.byIcon(AppIcons.minus).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -521,7 +522,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Your first session starts your streak.'), findsWidgets);
-      expect(find.text('Read 10 min today'), findsOneWidget);
+      expect(find.text('Read 10 min today'), findsNothing);
+      expect(find.text('Edit goal'), findsNothing);
       expect(find.text('INSIGHTS'), findsNothing);
     });
 
@@ -544,8 +546,8 @@ void main() {
       await tester.pumpWidget(_wrap(state, const ProfileScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('90 of 20 minutes'), findsOneWidget);
-      expect(find.text('Read 10 min today'), findsOneWidget);
+      expect(find.text('90 minutes · goal met'), findsOneWidget);
+      expect(find.textContaining('of 20'), findsNothing);
     });
 
     testWidgets('a streak is derived from real reading days', (tester) async {
@@ -565,7 +567,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('3-day streak'), findsOneWidget);
-      expect(find.text('60 of 20 minutes'), findsOneWidget);
+      expect(find.text('60 minutes · goal met'), findsOneWidget);
     });
 
     testWidgets('source rows open the matching shelf filter', (tester) async {
@@ -641,8 +643,12 @@ void main() {
 
       final width =
           tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      // Rows sit in an inset-grouped cell: the screen margin, then the
+      // cell's own text inset.
       final contentInset =
-          (width > 680 ? (width - 680) / 2 : 0) + AppSpacing.screenPadding;
+          (width > 680 ? (width - 680) / 2 : 0) +
+          AppSpacing.screenPadding +
+          AppSpacing.lg;
 
       expect(
         tester.getTopLeft(find.text('Books on your shelf')).dx,

@@ -146,7 +146,7 @@ void main() {
             reason: 'the documented envelope must still be a JSON object',
           );
           expect(
-            decoded.containsKey('items'),
+            (decoded as Map<String, dynamic>).containsKey('items'),
             isTrue,
             reason: 'search responses must still carry "items"',
           );

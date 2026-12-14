@@ -5,6 +5,11 @@ import 'package:shelf/data/local/local_database.dart';
 import 'package:shelf/data/local/local_profile_repository.dart';
 import 'package:shelf/data/local/local_shelf_repository.dart';
 import 'package:shelf/data/local/local_book_content_repositories.dart';
+import 'package:shelf/data/local/local_reading_goal_repository.dart';
+import 'package:shelf/data/local/local_reading_session_repository.dart';
+import 'package:shelf/data/local/local_settings_repository.dart';
+import 'package:shelf/domain/models/reading_goal.dart';
+import 'package:shelf/domain/models/reading_session.dart';
 import 'package:shelf/data/transfer/shelf_transfer_service.dart';
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/book_extras.dart';
@@ -139,6 +144,128 @@ void main() {
       expect(
         (await restoredQuotes.allPersonalQuotes()).single.isFavorite,
         isTrue,
+      );
+    });
+
+    test('every section survives export → import → export unchanged', () async {
+      // Populates every section a backup carries, including non-ASCII text,
+      // then checks the second export is byte-identical to the first. A field
+      // the importer drops or rewrites shows up here as a diff.
+      final source = openInMemoryShelfDatabase();
+      await LocalProfileRepository(source).getProfile();
+      final shelf = LocalShelfRepository(source);
+      await shelf.addBook(
+        _book('b1').withAcquisitionDetails(
+          source: 'Librería Ñandú',
+          price: 18.5,
+          currency: 'EUR',
+          acquiredDate: DateTime(2025, 12, 24),
+        ),
+      );
+      await shelf.addBook(_book('b2', totalPages: 120));
+      await shelf.updateStatus('b1', ReadingStatus.reading);
+      await shelf.updateProgress('b1', 88);
+      await shelf.updateStatus('b2', ReadingStatus.finished);
+      await LocalReadingSessionRepository(source).addSession(
+        ReadingSession(
+          id: 's1',
+          bookId: 'b1',
+          startedAt: DateTime.utc(2026, 1, 5, 20),
+          endedAt: DateTime.utc(2026, 1, 5, 20, 45),
+          startPage: 40,
+          endPage: 88,
+        ),
+      );
+      await LocalReadingGoalRepository(source).upsertGoal(
+        ReadingGoal(
+          id: 'g1',
+          type: ReadingGoalType.pagesPerMonth,
+          target: 600,
+          year: 2026,
+          month: 1,
+        ),
+      );
+      await LocalBookNoteRepository(source).addNote(
+        Note(
+          id: 'n1',
+          bookId: 'b1',
+          text: '“Café” — 读书 📚',
+          page: 42,
+          createdAt: DateTime.utc(2026, 1, 5, 21),
+          updatedAt: DateTime.utc(2026, 1, 6, 8),
+        ),
+      );
+      await LocalBookmarkRepository(source).addBookmark(
+        Bookmark(
+          id: 'm1',
+          bookId: 'b1',
+          page: 77,
+          label: 'Chapter 4',
+          createdAt: DateTime.utc(2026, 1, 5, 21, 30),
+        ),
+      );
+      final quotes = LocalBookQuoteRepository(source);
+      await quotes.addQuote(
+        Quote(
+          id: 'q1',
+          bookId: 'b2',
+          text: 'So it goes.',
+          isFavorite: true,
+          createdAt: DateTime.utc(2026, 1, 2),
+        ),
+      );
+      await quotes.addPersonalQuote(
+        PersonalQuote(
+          id: 'pq1',
+          text: 'Read slowly.',
+          createdAt: DateTime.utc(2026, 1, 3),
+        ),
+      );
+      await LocalBookReviewRepository(source).setReview(
+        Review(
+          bookId: 'b2',
+          rating: 4,
+          review: 'Short and sharp.',
+          createdAt: DateTime.utc(2026, 1, 4),
+        ),
+      );
+      final settings = LocalSettingsRepository(source);
+      await settings.setReadingGoal(30);
+      await settings.setAppearance('dark');
+
+      final when = DateTime.utc(2026, 1, 7);
+      final first = await ShelfTransferService(source)
+          .exportJson(exportedAt: when);
+      source.dispose();
+
+      final target = openInMemoryShelfDatabase();
+      addTearDown(target.dispose);
+      final transfer = ShelfTransferService(target);
+      final preview = transfer.parseImport(first);
+      expect(preview.bookCount, 2);
+      expect(preview.quoteCount, 2);
+      await transfer.applyImport(preview);
+
+      final second = await transfer.exportJson(exportedAt: when);
+      expect(jsonDecode(second), jsonDecode(first));
+    });
+
+    test('a malformed optional timestamp rejects the import', () async {
+      final db = openInMemoryShelfDatabase();
+      addTearDown(db.dispose);
+      await LocalShelfRepository(db).addBook(_book('b1'));
+      await LocalBookNoteRepository(db).addNote(
+        Note(id: 'n1', bookId: 'b1', text: 'x', createdAt: DateTime.utc(2026)),
+      );
+      final transfer = ShelfTransferService(db);
+      final payload =
+          jsonDecode(await transfer.exportJson()) as Map<String, dynamic>;
+      ((payload['notes'] as List).single as Map<String, dynamic>)['createdAt'] =
+          'not a date';
+      expect(
+        () => transfer.parseImport(jsonEncode(payload)),
+        throwsA(isA<ShelfImportException>()),
+        reason: 'a corrupt date must not silently become "now"',
       );
     });
 

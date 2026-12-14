@@ -34,11 +34,7 @@ ShelfBook _entry(
   String id, {
   ReadingStatus status = ReadingStatus.reading,
   int currentPage = 0,
-}) => ShelfBook(
-  book: _book(id),
-  status: status,
-  currentPage: currentPage,
-);
+}) => ShelfBook(book: _book(id), status: status, currentPage: currentPage);
 
 void main() {
   late _Clock clock;
@@ -123,10 +119,7 @@ void main() {
         endPage: 10,
       );
       expect(backwards, isFalse);
-      expect(
-        state.lastValidationError,
-        ShelfValidationError.endBeforeStart,
-      );
+      expect(state.lastValidationError, ShelfValidationError.endBeforeStart);
 
       final sameInstant = await state.addSession(
         bookId: 'b1',
@@ -264,33 +257,36 @@ void main() {
       expect(state.lastValidationError, ShelfValidationError.sessionNotFound);
     });
 
-    test('rejects invalid times and pages without changing the record', () async {
-      await state.updateSession(
-        id: stored.id,
-        startTime: DateTime(2026, 10, 5, 9),
-        endTime: DateTime(2026, 10, 5, 8),
-        startPage: 0,
-        endPage: 5,
-      );
-      expect(state.lastValidationError, ShelfValidationError.endBeforeStart);
+    test(
+      'rejects invalid times and pages without changing the record',
+      () async {
+        await state.updateSession(
+          id: stored.id,
+          startTime: DateTime(2026, 10, 5, 9),
+          endTime: DateTime(2026, 10, 5, 8),
+          startPage: 0,
+          endPage: 5,
+        );
+        expect(state.lastValidationError, ShelfValidationError.endBeforeStart);
 
-      await state.updateSession(
-        id: stored.id,
-        startTime: DateTime(2026, 10, 5, 9),
-        endTime: DateTime(2026, 10, 5, 10),
-        startPage: 50,
-        endPage: 5,
-      );
-      expect(
-        state.lastValidationError,
-        ShelfValidationError.endPageBeforeStartPage,
-      );
+        await state.updateSession(
+          id: stored.id,
+          startTime: DateTime(2026, 10, 5, 9),
+          endTime: DateTime(2026, 10, 5, 10),
+          startPage: 50,
+          endPage: 5,
+        );
+        expect(
+          state.lastValidationError,
+          ShelfValidationError.endPageBeforeStartPage,
+        );
 
-      // Untouched.
-      final unchanged = await sessions.getSession(stored.id);
-      expect(unchanged!.startPage, 40);
-      expect(unchanged.endPage, 60);
-    });
+        // Untouched.
+        final unchanged = await sessions.getSession(stored.id);
+        expect(unchanged!.startPage, 40);
+        expect(unchanged.endPage, 60);
+      },
+    );
   });
 
   group('deleteSession', () {

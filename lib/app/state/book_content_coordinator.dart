@@ -258,23 +258,50 @@ class BookContentCoordinator {
     ShelfValidationError.quoteNotFound,
   );
 
-  Future<bool> addPersonalQuote({required String text}) async {
+  Future<String?> addPersonalQuote({required String text}) async {
+    final repo = _checkedRepo((r) => r.quotes);
+    if (repo == null) return null;
+    if (text.trim().isEmpty) {
+      _host.reject(ShelfValidationError.emptyText);
+      return null;
+    }
+    final now = _host.nowUtc();
+    final id = _host.ids.next('personal_quote');
+    try {
+      await repo.addPersonalQuote(
+        PersonalQuote(id: id, text: text, createdAt: now, updatedAt: now),
+      );
+    } catch (e) {
+      _host.fail(e);
+      return null;
+    }
+    _host.clearFailure();
+    _host.notify();
+    return id;
+  }
+
+  Future<bool> updatePersonalQuote({
+    required String id,
+    required String text,
+  }) async {
     final repo = _checkedRepo((r) => r.quotes);
     if (repo == null) return false;
     if (text.trim().isEmpty) {
       _host.reject(ShelfValidationError.emptyText);
       return false;
     }
-    final now = _host.nowUtc();
     try {
-      await repo.addPersonalQuote(
-        PersonalQuote(
-          id: _host.ids.next('personal_quote'),
-          text: text,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
+      final existing = await repo.getPersonalQuote(id);
+      if (existing == null) {
+        _host.reject(ShelfValidationError.quoteNotFound);
+        return false;
+      }
+      if (!await repo.updatePersonalQuote(
+        existing.copyWith(text: text, updatedAt: _host.nowUtc()),
+      )) {
+        _host.reject(ShelfValidationError.quoteNotFound);
+        return false;
+      }
     } catch (e) {
       _host.fail(e);
       return false;

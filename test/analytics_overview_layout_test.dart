@@ -85,6 +85,29 @@ Future<void> _pumpAt(
 }
 
 void main() {
+  testWidgets('Analytics waits for a non-zero startup viewport', (
+    tester,
+  ) async {
+    final state = await _populated();
+    await tester.pumpWidget(
+      ShelfScope(
+        state: state,
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(size: Size.zero),
+            child: const AnalyticsScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(_wrap(state));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   // Regression: the four OVERVIEW stat columns were a single `Row` of
   // `Expanded`s whose value and label were each wrapped in
   // `FittedBox(fit: BoxFit.scaleDown)`. That silenced every overflow, but at

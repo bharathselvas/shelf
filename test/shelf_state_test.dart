@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shelf/app/state/shelf_state.dart';
+
 import 'helpers/mock/mock_book_repository.dart';
 import 'helpers/mock/mock_profile_repository.dart';
 import 'helpers/mock/mock_shelf_repository.dart';
+
 import 'package:shelf/domain/models/book.dart';
 import 'package:shelf/domain/models/reading_status.dart';
 
@@ -107,18 +109,20 @@ void main() {
       expect(book.progressPercentInt, 100);
     });
 
-    test('READING -> FINISHED with a zero page count stays at 0, not NaN',
-        () async {
-      final state = await stateWith([testBook(totalPages: 0)]);
-      await state.startReading('b1');
+    test(
+      'READING -> FINISHED with a zero page count stays at 0, not NaN',
+      () async {
+        final state = await stateWith([testBook(totalPages: 0)]);
+        await state.startReading('b1');
 
-      expect(await state.finish('b1'), isTrue);
+        expect(await state.finish('b1'), isTrue);
 
-      final book = state.bookById('b1')!;
-      expect(book.currentPage, 0);
-      expect(book.progressPercent.isFinite, isTrue);
-      expect(book.progressPercent, 0.0);
-    });
+        final book = state.bookById('b1')!;
+        expect(book.currentPage, 0);
+        expect(book.progressPercent.isFinite, isTrue);
+        expect(book.progressPercent, 0.0);
+      },
+    );
 
     test('illegal transitions are refused', () async {
       final state = await stateWith([testBook()]);
@@ -136,27 +140,26 @@ void main() {
       expect(await state.finish('b1'), isFalse);
     });
 
-    test('transitions on an unknown book are refused without crashing',
-        () async {
-      final state = testState();
-      expect(await state.startReading('nope'), isFalse);
-      expect(await state.finish('nope'), isFalse);
-      expect(await state.updatePage('nope', 10), isFalse);
-      expect(await state.moveToWantToRead('nope'), isFalse);
-      expect(await state.removeBook('nope'), isFalse);
-    });
+    test(
+      'transitions on an unknown book are refused without crashing',
+      () async {
+        final state = testState();
+        expect(await state.startReading('nope'), isFalse);
+        expect(await state.finish('nope'), isFalse);
+        expect(await state.updatePage('nope', 10), isFalse);
+        expect(await state.moveToWantToRead('nope'), isFalse);
+        expect(await state.removeBook('nope'), isFalse);
+      },
+    );
 
     test('a book appears in exactly one category at a time', () async {
       final state = await stateWith([testBook()]);
 
-      void categories() => expect(
-        [
-          state.wantToReadBooks.length,
-          state.readingBooks.length,
-          state.finishedBooks.length,
-        ],
-        anyOf(equals([1, 0, 0]), equals([0, 1, 0]), equals([0, 0, 1])),
-      );
+      void categories() => expect([
+        state.wantToReadBooks.length,
+        state.readingBooks.length,
+        state.finishedBooks.length,
+      ], anyOf(equals([1, 0, 0]), equals([0, 1, 0]), equals([0, 0, 1])));
 
       categories();
       await state.startReading('b1');
@@ -312,33 +315,34 @@ void main() {
     });
 
     test('currentlyReading is the first reading book', () async {
-      final state = await stateWith([
-        testBook(id: 'a'),
-        testBook(id: 'b'),
-      ]);
+      final state = await stateWith([testBook(id: 'a'), testBook(id: 'b')]);
       await state.startReading('b');
       expect(state.currentlyReading!.id, 'b');
     });
 
-    test('currentlyReading is null when the shelf has nothing in progress',
-        () async {
-      // Regression: a non-empty shelf with no READING book must not throw.
-      final state = await stateWith([testBook(id: 'a'), testBook(id: 'b')]);
+    test(
+      'currentlyReading is null when the shelf has nothing in progress',
+      () async {
+        // Regression: a non-empty shelf with no READING book must not throw.
+        final state = await stateWith([testBook(id: 'a'), testBook(id: 'b')]);
 
-      expect(state.bookCount, 2);
-      expect(state.readingBooks, isEmpty);
-      expect(state.currentlyReading, isNull);
-    });
+        expect(state.bookCount, 2);
+        expect(state.readingBooks, isEmpty);
+        expect(state.currentlyReading, isNull);
+      },
+    );
 
-    test('currentlyReading is null once the only reading book finishes',
-        () async {
-      final state = await stateWith([testBook(id: 'a')]);
-      await state.startReading('a');
-      await state.finish('a');
+    test(
+      'currentlyReading is null once the only reading book finishes',
+      () async {
+        final state = await stateWith([testBook(id: 'a')]);
+        await state.startReading('a');
+        await state.finish('a');
 
-      expect(state.bookCount, 1);
-      expect(state.currentlyReading, isNull);
-    });
+        expect(state.bookCount, 1);
+        expect(state.currentlyReading, isNull);
+      },
+    );
 
     test('profile comes from the profile repository', () async {
       expect(testState().profile.name, 'Alex Chen');

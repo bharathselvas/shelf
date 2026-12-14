@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../../core/constants/app_spacing.dart';
@@ -11,6 +11,9 @@ import '../../../../../core/theme/shelf_colors.dart';
 import '../../../../../domain/models/reading_session.dart';
 import '../../../../../domain/models/shelf_book.dart';
 import '../../../../../domain/services/reading_heatmap.dart';
+import '../../../../core/platform/haptics.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 class ReadingHeatmap extends StatefulWidget {
   const ReadingHeatmap({
@@ -20,7 +23,11 @@ class ReadingHeatmap extends StatefulWidget {
     required this.now,
     required this.goalMinutes,
     this.onStart,
+    this.firstYear,
   });
+
+  /// The earliest year the selector offers, even without reading in it.
+  final int? firstYear;
 
   final List<ReadingSession> sessions;
   final List<ShelfBook> library;
@@ -78,175 +85,184 @@ class _ReadingHeatmapState extends State<ReadingHeatmap> {
       isCurrentYear ? today : DateTime(_year, 12, 31),
     );
 
-    final years = List<int>.generate(
-      widget.now.year - 2020 + 1,
-      (index) => widget.now.year - index,
-    );
+    // Back to the first year with reading, or the year the reader joined.
+    final years = heatmapYears([
+      ...buckets.entries.where((e) => e.value > 0).map((e) => e.key),
+      if (widget.firstYear != null) '${widget.firstYear}',
+    ], widget.now.year);
+    final scaleMax = heatScaleMax(yearBuckets.values);
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: c.card,
         borderRadius: BorderRadius.circular(AppRadii.xl),
-        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Reading activity',
-            style: AppTextStyles.editorialHeading.copyWith(color: c.ink),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
+          // A Wrap, so the selector drops below the title at large text.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.md,
               children: [
-                for (final year in years)
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.xs),
-                    child: ChoiceChip(
-                      label: Text('$year'),
-                      selected: year == _year,
-                      onSelected: (_) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _year = year);
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (_scroll.hasClients) {
-                            _scroll.jumpTo(_scroll.position.maxScrollExtent);
-                          }
-                        });
-                      },
-                    ),
+                Text(
+                  'Reading activity',
+                  style: AppTextStyles.editorialHeading.copyWith(color: c.ink),
+                ),
+                Semantics(
+                  button: true,
+                  label: 'Year $_year. Change year',
+                  excludeSemantics: true,
+                  onTap: () => _pickYear(years),
+                  child: TextButton.icon(
+                    key: const ValueKey('heatmap-year'),
+                    onPressed: () => _pickYear(years),
+                    iconAlignment: IconAlignment.end,
+                    icon: const Icon(AppIcons.chevronUpChevronDown, size: 16),
+                    label: Text('$_year'),
                   ),
+                ),
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
           SizedBox(
             height: 142,
-            child: SingleChildScrollView(
-              controller: _scroll,
-              scrollDirection: Axis.horizontal,
-              reverse: false,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 24,
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 20),
-                        for (var row = 0; row < 7; row++)
-                          if (row == 0 || row == 2 || row == 4)
-                            SizedBox(
-                              height: 17,
-                              child: Text(
-                                const ['M', '', 'W', '', 'F', '', ''][row],
-                                style: AppTextStyles.labelSmall.copyWith(
-                                  color: c.inkSecondary,
-                                  fontSize: 9,
-                                ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Outside the scroll view, so the day names stay put.
+                SizedBox(
+                  width: 24,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 20),
+                      for (var row = 0; row < 7; row++)
+                        if (row == 0 || row == 2 || row == 4)
+                          SizedBox(
+                            height: 17,
+                            child: Text(
+                              const ['M', '', 'W', '', 'F', '', ''][row],
+                              style: AppTextStyles.labelSmall.copyWith(
+                                color: c.inkSecondary,
+                                fontSize: 9,
                               ),
-                            )
-                          else
-                            const SizedBox(height: 17),
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 17),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    scrollDirection: Axis.horizontal,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: matrix.length * 17,
+                          height: 20,
+                          child: Stack(
+                            children: [
+                              for (final (week, month) in monthLabelColumns(
+                                matrix,
+                                include: (day) =>
+                                    isCurrentYear || day.year == _year,
+                              ))
+                                Positioned(
+                                  left: week * 17,
+                                  top: 0,
+                                  child: Text(
+                                    DateFormat.MMM().format(month),
+                                    style: AppTextStyles.labelSmall.copyWith(
+                                      color: c.inkSecondary,
+                                      fontSize: 9,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (details) {
+                            final week = (details.localPosition.dx / 17)
+                                .floor();
+                            final row = (details.localPosition.dy / 17).floor();
+                            if (week < 0 ||
+                                week >= matrix.length ||
+                                row < 0 ||
+                                row >= 7) {
+                              return;
+                            }
+                            final day = matrix[week][row];
+                            if (day == null || day.isAfter(today)) return;
+                            _showTooltipAndSheet(
+                              context,
+                              day,
+                              buckets[heatmapDayKey(day)] ?? 0,
+                            );
+                          },
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const ValueKey('reading-heatmap-canvas'),
+                              size: Size(matrix.length * 17, 119),
+                              painter: _ReadingHeatmapPainter(
+                                matrix: matrix,
+                                buckets: buckets,
+                                today: today,
+                                scaleMax: scaleMax,
+                                colors: c,
+                                onDaySelected: (day, minutes) =>
+                                    _showTooltipAndSheet(context, day, minutes),
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: matrix.length * 17,
-                        height: 20,
-                        child: Stack(
-                          children: [
-                            for (var week = 0; week < matrix.length; week++)
-                              for (final day in matrix[week])
-                                if (day != null &&
-                                    day.day <= 7 &&
-                                    (isCurrentYear || day.year == _year))
-                                  Positioned(
-                                    left: week * 17,
-                                    top: 0,
-                                    child: Text(
-                                      DateFormat.MMMM()
-                                          .format(day)
-                                          .substring(0, 3),
-                                      style: AppTextStyles.labelSmall.copyWith(
-                                        color: c.inkSecondary,
-                                        fontSize: 9,
-                                      ),
-                                    ),
-                                  ),
-                          ],
-                        ),
-                      ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: (details) {
-                          final week = (details.localPosition.dx / 17).floor();
-                          final row = (details.localPosition.dy / 17).floor();
-                          if (week < 0 ||
-                              week >= matrix.length ||
-                              row < 0 ||
-                              row >= 7) {
-                            return;
-                          }
-                          final day = matrix[week][row];
-                          if (day == null || day.isAfter(today)) return;
-                          _showTooltipAndSheet(
-                            context,
-                            day,
-                            buckets[heatmapDayKey(day)] ?? 0,
-                          );
-                        },
-                        child: CustomPaint(
-                          key: const ValueKey('reading-heatmap-canvas'),
-                          size: Size(matrix.length * 17, 119),
-                          painter: _ReadingHeatmapPainter(
-                            matrix: matrix,
-                            buckets: buckets,
-                            today: today,
-                            goalMinutes: widget.goalMinutes,
-                            colors: c,
-                            onDaySelected: (day, minutes) =>
-                                _showTooltipAndSheet(context, day, minutes),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              Text(
-                'Less',
-                style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              for (var level = 0; level < 5; level++) ...[
-                Container(
-                  width: 10,
-                  height: 10,
-                  margin: const EdgeInsets.only(right: 3),
-                  decoration: BoxDecoration(
-                    color: _levelColor(c, level),
-                    borderRadius: BorderRadius.circular(3),
+          Semantics(
+            label:
+                'Colour scale from less to more reading. The darkest square '
+                'is $scaleMax minutes or more.',
+            excludeSemantics: true,
+            child: Row(
+              children: [
+                Text(
+                  'Less',
+                  style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                for (var level = 0; level < 5; level++) ...[
+                  Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(right: 3),
+                    decoration: BoxDecoration(
+                      color: _levelColor(c, level),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
+                ],
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  'More',
+                  style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
                 ),
               ],
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                'More',
-                style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: AppSpacing.lg),
           Wrap(
@@ -254,7 +270,7 @@ class _ReadingHeatmapState extends State<ReadingHeatmap> {
             runSpacing: AppSpacing.sm,
             children: [
               Text(
-                '$activeDays active ${activeDays == 1 ? 'day' : 'days'} this year',
+                '$activeDays active ${activeDays == 1 ? 'day' : 'days'} in $_year',
                 style: AppTextStyles.bodySmall.copyWith(color: c.ink),
               ),
               Text(
@@ -295,17 +311,23 @@ class _ReadingHeatmapState extends State<ReadingHeatmap> {
     );
   }
 
-  Color _levelColor(ShelfColors c, int level) {
-    if (level == 0) return c.track;
-    return c.primary.withValues(
-      alpha: switch (level) {
-        1 => 0.28,
-        2 => 0.45,
-        3 => 0.68,
-        _ => 1,
-      },
+  Future<void> _pickYear(List<int> years) async {
+    final year = await showShelfActions<int>(
+      context,
+      title: 'Reading activity year',
+      actions: [for (final year in years) ShelfAction(year, '$year')],
     );
+    if (year == null || !mounted) return;
+    Haptics.selection();
+    setState(() => _year = year);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
   }
+
+  Color _levelColor(ShelfColors c, int level) => c.heatScale[level];
 
   String _duration(int minutes) {
     if (minutes < 60) return '${minutes}m';
@@ -315,72 +337,75 @@ class _ReadingHeatmapState extends State<ReadingHeatmap> {
   }
 
   void _showTooltipAndSheet(BuildContext context, DateTime day, int minutes) {
-    HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (_) {
-        final c = context.c;
-        final matching = widget.sessions.where((session) {
-          final start = session.startedAt.toLocal();
-          final end = session.endedAt.toLocal();
-          final nextDay = DateTime(day.year, day.month, day.day + 1);
-          return start.isBefore(nextDay) && end.isAfter(day);
-        }).toList();
-        final pages = matching.fold(
-          0,
-          (sum, session) => sum + session.pagesRead,
-        );
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${DateFormat.E().format(day)}, ${DateFormat.MMMd().format(day)} '
-                    '· $minutes min · $pages pages',
-                    style: AppTextStyles.titleMedium.copyWith(color: c.ink),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (matching.isNotEmpty)
+    Haptics.selection();
+    unawaited(
+      showModalBottomSheet<void>(
+        useRootNavigator: true,
+        context: context,
+        builder: (_) {
+          final c = context.c;
+          final matching = widget.sessions.where((session) {
+            final start = session.startedAt.toLocal();
+            final end = session.endedAt.toLocal();
+            final nextDay = DateTime(day.year, day.month, day.day + 1);
+            return start.isBefore(nextDay) && end.isAfter(day);
+          }).toList();
+          final pages = matching.fold(
+            0,
+            (sum, session) => sum + session.pagesRead,
+          );
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'View sessions',
-                      style: AppTextStyles.labelMedium.copyWith(
-                        color: c.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      '${DateFormat.E().format(day)}, ${DateFormat.MMMd().format(day)} '
+                      '· $minutes min · $pages pages',
+                      style: AppTextStyles.titleMedium.copyWith(color: c.ink),
                     ),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (matching.isEmpty)
-                    Text(
-                      'No sessions',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: c.inkSecondary,
-                      ),
-                    )
-                  else
-                    for (final session in matching)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: Text(
-                          '${_bookTitle(session.bookId)} · '
-                          '${_timeForDay(session, day)} · '
-                          '${_minutesForDay(session, day)} min · '
-                          '${session.pagesRead} pages',
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: c.ink,
-                          ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (matching.isNotEmpty)
+                      Text(
+                        'View sessions',
+                        style: AppTextStyles.labelMedium.copyWith(
+                          color: c.primary,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                ],
+                    const SizedBox(height: AppSpacing.sm),
+                    if (matching.isEmpty)
+                      Text(
+                        'No sessions',
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: c.inkSecondary,
+                        ),
+                      )
+                    else
+                      for (final session in matching)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: Text(
+                            '${_bookTitle(session.bookId)} · '
+                            '${_timeForDay(session, day)} · '
+                            '${_minutesForDay(session, day)} min · '
+                            '${session.pagesRead} pages',
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: c.ink,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -416,7 +441,7 @@ class _ReadingHeatmapPainter extends CustomPainter {
     required this.matrix,
     required this.buckets,
     required this.today,
-    required this.goalMinutes,
+    required this.scaleMax,
     required this.colors,
     required this.onDaySelected,
   });
@@ -424,7 +449,7 @@ class _ReadingHeatmapPainter extends CustomPainter {
   final List<List<DateTime?>> matrix;
   final Map<String, int> buckets;
   final DateTime today;
-  final int goalMinutes;
+  final int scaleMax;
   final ShelfColors colors;
   final void Function(DateTime day, int minutes) onDaySelected;
 
@@ -443,15 +468,13 @@ class _ReadingHeatmapPainter extends CustomPainter {
           _cellSize,
         );
         final color = day == null
-            ? colors.track.withValues(alpha: 0.2)
+            ? colors.heatEmpty.withValues(alpha: 0.2)
             : day.isAfter(today)
-            ? colors.track.withValues(alpha: 0.08)
-            : _intensityColor(
-                getIntensityLevel(
-                  buckets[heatmapDayKey(day)] ?? 0,
-                  goalMinutes: goalMinutes,
-                ),
-              );
+            ? colors.heatEmpty.withValues(alpha: 0.35)
+            : colors.heatScale[relativeHeatLevel(
+                buckets[heatmapDayKey(day)] ?? 0,
+                scaleMax,
+              )];
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(4)),
           Paint()..color = color,
@@ -500,27 +523,48 @@ class _ReadingHeatmapPainter extends CustomPainter {
       oldDelegate.matrix != matrix ||
       oldDelegate.buckets != buckets ||
       oldDelegate.today != today ||
-      oldDelegate.goalMinutes != goalMinutes ||
+      oldDelegate.scaleMax != scaleMax ||
       oldDelegate.colors != colors;
 
   @override
   bool shouldRebuildSemantics(covariant _ReadingHeatmapPainter oldDelegate) =>
       shouldRepaint(oldDelegate);
 
-  Color _intensityColor(int level) {
-    if (level == 0) return colors.track;
-    return colors.primary.withValues(
-      alpha: switch (level) {
-        1 => 0.28,
-        2 => 0.45,
-        3 => 0.68,
-        _ => 1,
-      },
-    );
-  }
-
   bool _sameDay(DateTime first, DateTime second) =>
       first.year == second.year &&
       first.month == second.month &&
       first.day == second.day;
+}
+
+/// Which week columns of a heatmap carry a month label, and for which month.
+///
+/// A month is labelled once, above the column holding its 1st. (Labelling
+/// every column that held days 1–7 drew most months twice, because the first
+/// seven days usually straddle two weeks.) A partial month at the very start
+/// is labelled too, unless another month begins within two columns and the
+/// labels would collide.
+@visibleForTesting
+List<(int, DateTime)> monthLabelColumns(
+  List<List<DateTime?>> matrix, {
+  bool Function(DateTime day)? include,
+}) {
+  bool keep(DateTime day) => include == null || include(day);
+  final labels = <(int, DateTime)>[];
+  for (var week = 0; week < matrix.length; week++) {
+    for (final day in matrix[week]) {
+      if (day != null && day.day == 1 && keep(day)) {
+        labels.add((week, day));
+        break;
+      }
+    }
+  }
+  if (matrix.isNotEmpty) {
+    final first = matrix.first.whereType<DateTime>().where(keep).firstOrNull;
+    final startsWithFirst = labels.isNotEmpty && labels.first.$1 == 0;
+    final collides = labels.isNotEmpty && labels.first.$1 <= 2;
+    if (first != null && !startsWithFirst && !collides) {
+      labels.insert(0, (0, first));
+    }
+  }
+  return labels;
 }

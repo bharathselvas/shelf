@@ -47,3 +47,25 @@ jobs:
 
       - name: Assemble Android debug APK
         run: flutter build apk --debug
+
+  ios:
+    # Shelf ships an iOS-style design on every platform and an iOS build; this
+    # proves the iOS target compiles. Unsigned: no credentials enter CI.
+    name: Build iOS (no codesign)
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Build iOS app without signing
+        run: flutter build ios --release --no-codesign

@@ -28,13 +28,7 @@ void main() {
     });
 
     test('a gap breaks the current streak but not the longest', () {
-      final streak = _streak([
-        _oct(1),
-        _oct(2),
-        _oct(3),
-        _oct(4),
-        _oct(8),
-      ]);
+      final streak = _streak([_oct(1), _oct(2), _oct(3), _oct(4), _oct(8)]);
       // The Oct 8 session stands alone.
       expect(streak.current, 1);
       expect(streak.longest, 4);
@@ -64,65 +58,59 @@ void main() {
 
   group('boundaries', () {
     test('spans a month boundary', () {
-      final streak = _streak(
-        [DateTime(2026, 9, 30), DateTime(2026, 10, 1)],
-        now: DateTime(2026, 10, 1),
-      );
+      final streak = _streak([
+        DateTime(2026, 9, 30),
+        DateTime(2026, 10, 1),
+      ], now: DateTime(2026, 10, 1));
       expect(streak.current, 2);
       expect(streak.longest, 2);
     });
 
     test('spans a year boundary', () {
-      final streak = _streak(
-        [DateTime(2025, 12, 30), DateTime(2025, 12, 31), DateTime(2026, 1, 1)],
-        now: DateTime(2026, 1, 1),
-      );
+      final streak = _streak([
+        DateTime(2025, 12, 30),
+        DateTime(2025, 12, 31),
+        DateTime(2026, 1, 1),
+      ], now: DateTime(2026, 1, 1));
       expect(streak.current, 3);
       expect(streak.longest, 3);
     });
 
     test('handles a 29 February leap day', () {
-      final streak = _streak(
-        [DateTime(2028, 2, 28), DateTime(2028, 2, 29), DateTime(2028, 3, 1)],
-        now: DateTime(2028, 3, 1),
-      );
+      final streak = _streak([
+        DateTime(2028, 2, 28),
+        DateTime(2028, 2, 29),
+        DateTime(2028, 3, 1),
+      ], now: DateTime(2028, 3, 1));
       expect(streak.current, 3);
     });
 
-    test('does not treat 31 December and 1 January as adjacent across a year gap',
-        () {
+    test('does not treat 31 December and 1 January as adjacent across a year gap', () {
       // Guard against an off-by-one in the day comparison: these are adjacent,
       // but Dec 30 is not, so a gap must survive.
-      final streak = _streak(
-        [DateTime(2025, 12, 31), DateTime(2026, 1, 1)],
-        now: DateTime(2026, 1, 1),
-      );
+      final streak = _streak([
+        DateTime(2025, 12, 31),
+        DateTime(2026, 1, 1),
+      ], now: DateTime(2026, 1, 1));
       expect(streak.current, 2);
 
-      final gapped = _streak(
-        [DateTime(2025, 12, 30), DateTime(2026, 1, 1)],
-        now: DateTime(2026, 1, 1),
-      );
+      final gapped = _streak([
+        DateTime(2025, 12, 30),
+        DateTime(2026, 1, 1),
+      ], now: DateTime(2026, 1, 1));
       expect(gapped.current, 1);
     });
 
     test('duplicate days count once', () {
-      final streak = _streak([
-        _oct(7),
-        _oct(7),
-        _oct(8),
-        _oct(8),
-        _oct(8),
-      ]);
+      final streak = _streak([_oct(7), _oct(7), _oct(8), _oct(8), _oct(8)]);
       expect(streak.current, 2);
       expect(streak.totalReadingDays, 2);
     });
 
     test('an instant mid-day is filed under that day', () {
-      final streak = ReadingStreakCalculator.calculate(
-        [DateTime(2026, 10, 8, 23, 59)],
-        nowLocal: DateTime(2026, 10, 8, 9),
-      );
+      final streak = ReadingStreakCalculator.calculate([
+        DateTime(2026, 10, 8, 23, 59),
+      ], nowLocal: DateTime(2026, 10, 8, 9));
       // Read at 23:59 but "now" is 09:00 the same day: still today.
       expect(streak.current, 1);
       expect(streak.currentIncludesToday, isTrue);
@@ -155,10 +143,9 @@ void main() {
         startPage: 0,
         endPage: 5,
       );
-      final streak = ReadingStreakCalculator.calculate(
-        [session.startedAt.toLocal()],
-        nowLocal: DateTime(2026, 10, 7, 23, 55),
-      );
+      final streak = ReadingStreakCalculator.calculate([
+        session.startedAt.toLocal(),
+      ], nowLocal: DateTime(2026, 10, 7, 23, 55));
       expect(streak.current, 1);
     });
 
@@ -171,10 +158,9 @@ void main() {
         startPage: 12,
         endPage: 12,
       );
-      final streak = ReadingStreakCalculator.calculate(
-        [session.startedAt.toLocal()],
-        nowLocal: DateTime(2026, 10, 8, 12),
-      );
+      final streak = ReadingStreakCalculator.calculate([
+        session.startedAt.toLocal(),
+      ], nowLocal: DateTime(2026, 10, 8, 12));
       expect(streak.current, 1);
     });
   });
@@ -187,10 +173,7 @@ void main() {
 
     test('localDayOfInstant converts a UTC instant to the local day', () {
       final utc = DateTime.utc(2026, 10, 8, 18);
-      expect(
-        localDayKey(localDayOfInstant(utc)),
-        localDayKey(utc.toLocal()),
-      );
+      expect(localDayKey(localDayOfInstant(utc)), localDayKey(utc.toLocal()));
     });
 
     test('two instants on the same local day share a key', () {

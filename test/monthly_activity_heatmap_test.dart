@@ -87,14 +87,10 @@ void main() {
     /// The header's seven labels sit in the same seven columns as the grid, so
     /// they are the reference the cells are measured against.
     ({double first, double width}) gridColumns(WidgetTester tester) {
-      final labels = find
-          .byType(Text)
-          .evaluate()
-          .where((e) {
-            final data = (e.widget as Text).data;
-            return data == 'M' || data == 'T' || data == 'W';
-          })
-          .toList();
+      final labels = find.byType(Text).evaluate().where((e) {
+        final data = (e.widget as Text).data;
+        return data == 'M' || data == 'T' || data == 'W';
+      }).toList();
       // The header's M, T and W, in order.
       final header = labels.take(3).toList();
       final m = tester.getCenter(find.byWidget(header[0].widget)).dx;
@@ -215,10 +211,12 @@ void main() {
           .map((e) => tester.getTopLeft(find.byWidget(e.widget)).dy)
           .reduce((a, b) => a > b ? a : b);
       final lastRow = cells
-          .where((e) =>
-              (tester.getTopLeft(find.byWidget(e.widget)).dy - lastRowTop)
-                  .abs() <
-              1)
+          .where(
+            (e) =>
+                (tester.getTopLeft(find.byWidget(e.widget)).dy - lastRowTop)
+                    .abs() <
+                1,
+          )
           .toList();
 
       expect(lastRow, hasLength(6), reason: '26 to 31 October only');
@@ -238,22 +236,25 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        wrap(
-          [
-            DailyReadingActivity(
-              date: DateTime(2026, 10, 8),
-              sessionCount: 1,
-              pagesRead: 20,
-              readingDuration: const Duration(minutes: 40),
-            ),
-          ],
-          DateTime(2026, 10),
-        ),
+        wrap([
+          DailyReadingActivity(
+            date: DateTime(2026, 10, 8),
+            sessionCount: 1,
+            pagesRead: 20,
+            readingDuration: const Duration(minutes: 40),
+          ),
+        ], DateTime(2026, 10)),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('heatmap-day-2026-10-08')), findsOneWidget);
-      expect(find.byKey(const ValueKey('heatmap-day-2026-10-09')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('heatmap-day-2026-10-08')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('heatmap-day-2026-10-09')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an inactive month says so honestly', (tester) async {
@@ -266,17 +267,14 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        wrap(
-          [
-            DailyReadingActivity(
-              date: DateTime(2026, 10, 8),
-              sessionCount: 1,
-              pagesRead: 20,
-              readingDuration: const Duration(minutes: 40),
-            ),
-          ],
-          DateTime(2026, 10),
-        ),
+        wrap([
+          DailyReadingActivity(
+            date: DateTime(2026, 10, 8),
+            sessionCount: 1,
+            pagesRead: 20,
+            readingDuration: const Duration(minutes: 40),
+          ),
+        ], DateTime(2026, 10)),
       );
       await tester.pumpAndSettle();
 
@@ -365,9 +363,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.bySemanticsLabel(
-          RegExp(r'Oct 8: .*40 min.*20 pages.*2 sessions'),
-        ),
+        find.bySemanticsLabel(RegExp(r'Oct 8: .*40 min.*20 pages.*2 sessions')),
         findsOneWidget,
       );
       expect(
@@ -380,7 +376,9 @@ void main() {
 
   group('layout', () {
     testWidgets('does not overflow at 200% text scale', (tester) async {
-      await tester.pumpWidget(wrap(const [], DateTime(2026, 10), textScale: 2.0));
+      await tester.pumpWidget(
+        wrap(const [], DateTime(2026, 10), textScale: 2.0),
+      );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });

@@ -36,13 +36,16 @@ class UserProfile {
   }
 
   /// The same profile with edited fields.
-  UserProfile copyWith({String? name, String? avatarUrl, String? memberSince}) =>
-      UserProfile(
-        id: id,
-        name: name ?? this.name,
-        avatarUrl: avatarUrl ?? this.avatarUrl,
-        memberSince: memberSince ?? this.memberSince,
-      );
+  UserProfile copyWith({
+    String? name,
+    String? avatarUrl,
+    String? memberSince,
+  }) => UserProfile(
+    id: id,
+    name: name ?? this.name,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+    memberSince: memberSince ?? this.memberSince,
+  );
 
   @override
   bool operator ==(Object other) =>

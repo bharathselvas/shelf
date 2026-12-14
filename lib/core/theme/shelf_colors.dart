@@ -66,12 +66,12 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     required this.coverPalette,
   });
 
-  /// Pure-white light palette with Shelf's vibrant blue-purple brand accent.
+  /// iOS light palette: grouped grey canvas, white cells, blue-purple tint.
   static const ShelfColors light = ShelfColors(
     brightness: Brightness.light,
     bookDetailCanvas: AppColors.bookDetailCanvasLight,
     bookDetailSurface: AppColors.bookDetailSurfaceLight,
-    profileCanvas: AppColors.bookDetailCanvasLight,
+    profileCanvas: AppColors.backgroundLight,
     ink: AppColors.textPrimary,
     inkSecondary: AppColors.textSecondary,
     inkTertiary: AppColors.textTertiary,
@@ -87,11 +87,11 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     onPrimaryContainer: Color(0xFF312E81),
     onPrimaryContainerMuted: Color(0xFF433E83),
     readingTag: AppColors.tagReading,
-    readingTagBg: Color(0x1A5B5CE2),
+    readingTagBg: Color(0x1F5B5CE2),
     finishedTag: AppColors.tagFinished,
-    finishedTagBg: Color(0x1A237A57),
+    finishedTagBg: Color(0x1F1F7A35),
     wantTag: AppColors.tagWantToRead,
-    wantTagBg: Color(0x1A8B5A00),
+    wantTagBg: Color(0x1FC93400),
     danger: AppColors.errorRed,
     dangerBg: AppColors.errorRedBg,
     success: AppColors.streak,
@@ -116,7 +116,7 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     coverPalette: _lightCoverPalette,
   );
 
-  /// Deep blue-purple dark palette, designed as surfaces rather than inversion.
+  /// iOS dark palette: true-black canvas, elevated grey cells, lighter tint.
   static const ShelfColors dark = ShelfColors(
     brightness: Brightness.dark,
     bookDetailCanvas: AppColors.bookDetailCanvasDark,
@@ -138,14 +138,14 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     onPrimaryContainerMuted: Color(0xFFC7D2FE),
     readingTag: Color(0xFFA5B4FC),
     readingTagBg: Color(0x2EA5B4FC),
-    finishedTag: Color(0xFF75D8AE),
-    finishedTagBg: Color(0x2675D8AE),
-    wantTag: Color(0xFFF1C77A),
-    wantTagBg: Color(0x26F1C77A),
+    finishedTag: Color(0xFF30D158),
+    finishedTagBg: Color(0x3330D158),
+    wantTag: Color(0xFFFF9F0A),
+    wantTagBg: Color(0x33FF9F0A),
     danger: AppColors.errorRedDark,
-    dangerBg: Color(0x335C201B),
-    success: Color(0xFF75D8AE),
-    successBg: Color(0x2630755B),
+    dangerBg: Color(0x33FF453A),
+    success: Color(0xFF30D158),
+    successBg: Color(0x3330D158),
     chartLine: Color(0xFFA5B4FC),
     chartSecondary: Color(0xFFC7D2FE),
     chartSeries: _darkChartSeries,
@@ -157,7 +157,7 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     heatHigh: Color(0xFFA5B4FC),
     heatMax: Color(0xFFC7D2FE),
     heatInkLow: Colors.white,
-    heatInkHigh: Color(0xFF16161A),
+    heatInkHigh: Color(0xFF000000),
     navInactive: AppColors.textTertiaryDark,
     navigationGlass: AppColors.navigationGlassDark,
     navigationIndicatorGlass: AppColors.navigationIndicatorGlassDark,
@@ -327,6 +327,64 @@ class ShelfColors extends ThemeExtension<ShelfColors> {
     [Color(0xFFA3AA7E), Color(0xFF535C3B)],
     [Color(0xFFC57B75), Color(0xFF6D3B38)],
   ];
+
+  /// The fallback-cover gradient for the book with [id]. Deterministic across
+  /// runs (`String.hashCode` is not), so a book keeps its colours.
+  List<Color> coverColorsFor(String id) {
+    var hash = 0;
+    for (final unit in id.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return coverPalette[hash % coverPalette.length];
+  }
+
+  /// The shade over a blurred cover (see `ArtworkBackdrop`), top to bottom,
+  /// with its stops. Deepens toward the foot, where actions sit.
+  List<Color> get artworkScrim => const [
+    AppColors.artworkScrimTop,
+    AppColors.artworkScrimMid,
+    AppColors.artworkScrimBottom,
+  ];
+  static const List<double> artworkScrimStops = [0, 0.55, 1];
+
+  /// Named four-colour meshes a quote card can be drawn on, besides the
+  /// book's own cover. Theme-independent: a card is always dark-shaded.
+  List<(String, List<Color>)> get quoteMeshes => const [
+    ('Dusk', AppColors.meshDusk),
+    ('Ember', AppColors.meshEmber),
+    ('Sunset', AppColors.meshSunset),
+    ('Ocean', AppColors.meshOcean),
+    ('Aurora', AppColors.meshAurora),
+    ('Grape', AppColors.meshGrape),
+    ('Gold', AppColors.meshGold),
+    ('Crimson', AppColors.meshCrimson),
+    ('Flare', AppColors.meshFlare),
+    ('Inferno', AppColors.meshInferno),
+    ('Neon', AppColors.meshNeon),
+    ('Cobalt', AppColors.meshCobalt),
+    ('Lagoon', AppColors.meshLagoon),
+    ('Peach', AppColors.meshPeach),
+    ('Forest', AppColors.meshForest),
+    ('Midnight', AppColors.meshMidnight),
+    ('Rose gold', AppColors.meshRoseGold),
+    ('Lavender', AppColors.meshLavender),
+    ('Coral reef', AppColors.meshCoral),
+    ('Mono', AppColors.meshMono),
+  ];
+
+  /// Drawn under an artwork backdrop until its blur has been made.
+  Color get artworkFallback => AppColors.artworkFallback;
+
+  /// Text and icons on an artwork backdrop: white in both themes, because the
+  /// backdrop is always shaded dark.
+  Color get onArtwork => coverFallbackInk;
+
+  /// Supporting text on an artwork backdrop.
+  Color get onArtworkSecondary => AppColors.artworkInkSecondary;
+
+  /// A frosted panel or quiet button laid on an artwork backdrop.
+  Color get artworkPanel => AppColors.artworkPanel;
+  Color get artworkPanelShade => AppColors.artworkPanelShade;
 
   /// The heatmap ramp, lowest intensity first.
   List<Color> get heatScale => [heatEmpty, heatLow, heatMid, heatHigh, heatMax];

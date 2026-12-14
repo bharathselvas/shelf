@@ -53,10 +53,8 @@ class BookReadingHistory {
 
   int get sessionCount => sessions.length;
   int get pagesRead => sessions.fold(0, (sum, s) => sum + s.pagesRead);
-  Duration get totalTime => sessions.fold(
-    Duration.zero,
-    (sum, s) => sum + s.duration,
-  );
+  Duration get totalTime =>
+      sessions.fold(Duration.zero, (sum, s) => sum + s.duration);
   bool get isEmpty => sessions.isEmpty;
 
   Duration get averageSession =>

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../domain/models/book.dart';
 import '../../domain/repositories/book_repository.dart';
+import '../../domain/repositories/book_search_key.dart';
 
 /// Failure categories for the Google Books provider.
 ///
@@ -48,10 +49,10 @@ class GoogleBooksException implements Exception {
 ///   for [searchBooks]
 /// * `GET https://www.googleapis.com/books/v1/volumes/{id}` for [getBook]
 ///
-/// Configure `GOOGLE_BOOKS_API_KEY` via `--dart-define` for reliable search.
-/// The key is appended to each request and is never hardcoded. An empty query
+/// Search is most reliable with a key, and Shelf ships none: each reader adds
+/// their own ([userApiKey]). It is appended to each request. An empty query
 /// simply returns an empty list (there is no full catalogue concept here).
-class GoogleBooksBookRepository implements BookRepository {
+class GoogleBooksBookRepository implements BookRepository, ApiKeyConfigurable {
   GoogleBooksBookRepository({
     http.Client? httpClient,
     String? apiKey,
@@ -61,12 +62,13 @@ class GoogleBooksBookRepository implements BookRepository {
       Duration(milliseconds: 750),
     ],
   }) : _client = httpClient ?? http.Client(),
-       _apiKey =
-           (apiKey ?? const String.fromEnvironment('GOOGLE_BOOKS_API_KEY'))
-               .trim();
+       _initialKey = (apiKey ?? '').trim();
 
   final http.Client _client;
-  final String _apiKey;
+
+  /// Set only by tests; the app always starts without a key.
+  final String _initialKey;
+  String _userKey = '';
   final Duration timeout;
 
   /// Backoff before each retry, so `length` is the number of extra attempts.
@@ -77,6 +79,40 @@ class GoogleBooksBookRepository implements BookRepository {
   final List<Duration> retryBackoff;
 
   static const _base = 'https://www.googleapis.com/books/v1/volumes';
+
+  String get _apiKey => _userKey.isNotEmpty ? _userKey : _initialKey;
+
+  @override
+  set userApiKey(String key) => _userKey = key.trim();
+
+  @override
+  Future<ApiKeyCheck> validateApiKey(String key) async {
+    final candidate = key.trim();
+    if (candidate.isEmpty) return ApiKeyCheck.invalid;
+    final uri = Uri.parse(
+      _base,
+    ).replace(queryParameters: {'q': 'isbn:9780141439518', 'maxResults': '1'});
+    final http.Response response;
+    try {
+      response = await _get(uri, key: candidate);
+    } on GoogleBooksException {
+      return ApiKeyCheck.unreachable;
+    }
+    if (response.statusCode == 200) return ApiKeyCheck.valid;
+    if (_isInvalidKey(response)) return ApiKeyCheck.invalid;
+    if (_isDailyQuotaExceeded(response) || response.statusCode == 429) {
+      return ApiKeyCheck.quotaExceeded;
+    }
+    if (response.statusCode == 403) return ApiKeyCheck.notEnabled;
+    return ApiKeyCheck.unreachable;
+  }
+
+  /// Google answers a mistyped key with 400, not 401 or 403.
+  static bool _isInvalidKey(http.Response response) =>
+      response.statusCode == 400 &&
+      (response.body.contains('API_KEY_INVALID') ||
+          response.body.contains('keyInvalid') ||
+          response.body.contains('API key not valid'));
 
   @override
   Future<List<Book>> searchBooks(String query) async {
@@ -157,22 +193,23 @@ class GoogleBooksBookRepository implements BookRepository {
     return false;
   }
 
-  bool _isTransient(http.Response response) =>
+  bool _isTransient(http.Response response, String key) =>
       (response.statusCode >= 500 && response.statusCode <= 599) ||
       (response.statusCode == 429 &&
           !_isDailyQuotaExceeded(response) &&
-          _apiKey.isNotEmpty);
+          key.isNotEmpty);
 
-  Future<http.Response> _get(Uri uri) async {
-    final effective = _apiKey.isNotEmpty
-        ? uri.replace(queryParameters: {...uri.queryParameters, 'key': _apiKey})
+  Future<http.Response> _get(Uri uri, {String? key}) async {
+    final used = key ?? _apiKey;
+    final effective = used.isNotEmpty
+        ? uri.replace(queryParameters: {...uri.queryParameters, 'key': used})
         : uri;
 
     var attempt = 0;
     while (true) {
       try {
         final response = await _client.get(effective).timeout(timeout);
-        if (!_isTransient(response) || attempt >= retryBackoff.length) {
+        if (!_isTransient(response, used) || attempt >= retryBackoff.length) {
           return response;
         }
       } on TimeoutException {
@@ -218,6 +255,13 @@ class GoogleBooksBookRepository implements BookRepository {
       );
     }
     if (response.statusCode != 200) {
+      if (_isInvalidKey(response)) {
+        throw GoogleBooksException(
+          GoogleBooksErrorKind.apiKeyRequired,
+          'Google Books API key is not valid.',
+          statusCode: response.statusCode,
+        );
+      }
       if (_apiKey.isEmpty &&
           (response.statusCode == 403 || response.statusCode == 429)) {
         throw GoogleBooksException(
@@ -296,6 +340,13 @@ class GoogleBooksBookRepository implements BookRepository {
       );
     }
     if (response.statusCode != 200) {
+      if (_isInvalidKey(response)) {
+        throw GoogleBooksException(
+          GoogleBooksErrorKind.apiKeyRequired,
+          'Google Books API key is not valid.',
+          statusCode: response.statusCode,
+        );
+      }
       if (_apiKey.isEmpty &&
           (response.statusCode == 403 || response.statusCode == 429)) {
         throw GoogleBooksException(

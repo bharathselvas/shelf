@@ -150,7 +150,7 @@ void main() {
       var db = sqlite3.open(file.path);
       migrateShelfDatabase(db);
       _seedBook(db);
-      LocalBookNoteRepository(db).addNote(
+      await LocalBookNoteRepository(db).addNote(
         Note(id: 'n1', bookId: _bookId, text: 'kept', createdAt: _created),
       );
       db.dispose();
@@ -424,6 +424,46 @@ void main() {
       expect(await repo.deletePersonalQuote('personal-1'), isTrue);
       expect(await repo.allPersonalQuotes(), isEmpty);
     });
+
+    test(
+      'personal quote edits persist without clearing its favorite',
+      () async {
+        final personal = PersonalQuote(
+          id: 'personal-edit',
+          text: 'Before editing.',
+          isFavorite: true,
+          createdAt: _created,
+        );
+        await repo.addPersonalQuote(personal);
+
+        final existing = await repo.getPersonalQuote(personal.id);
+        expect(existing, isNotNull);
+        expect(
+          await repo.updatePersonalQuote(
+            existing!.copyWith(
+              text: 'After editing.',
+              updatedAt: _created.add(const Duration(hours: 1)),
+            ),
+          ),
+          isTrue,
+        );
+        final updated = await repo.getPersonalQuote(personal.id);
+        expect(updated!.text, 'After editing.');
+        expect(updated.isFavorite, isTrue);
+        expect(updated.createdAt, _created);
+        expect(updated.updatedAt, _created.add(const Duration(hours: 1)));
+        expect(
+          await repo.updatePersonalQuote(
+            PersonalQuote(
+              id: 'missing',
+              text: personal.text,
+              createdAt: personal.createdAt,
+            ),
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('quotes cascade with their book', () async {
       await repo.addQuote(

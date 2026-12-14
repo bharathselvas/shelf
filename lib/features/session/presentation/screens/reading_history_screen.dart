@@ -11,6 +11,8 @@ import '../../../shared/presentation/widgets/shelf_content_frame.dart';
 import '../session_display.dart';
 import '../widgets/session_editor_form.dart';
 import '../widgets/session_history_list.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/widgets/shelf_dialogs.dart';
 
 /// Cross-library reading history, newest first.
 ///
@@ -86,10 +88,7 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                 children: [
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 20,
-                    ),
+                    icon: const Icon(AppIcons.back, size: 20),
                     tooltip: 'Back',
                   ),
                   const SizedBox(width: AppSpacing.sm),
@@ -105,7 +104,7 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                   if (canAdd)
                     IconButton(
                       onPressed: _openAddSheet,
-                      icon: const Icon(Icons.add),
+                      icon: const Icon(AppIcons.add),
                       tooltip: 'Add a past reading session',
                     ),
                 ],
@@ -118,8 +117,15 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                 key: ValueKey(_revision),
                 future: _history,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
+                  // A reload keeps the current list on screen (FutureBuilder
+                  // carries the last data over); only the first load spins.
+                  // Spinning on every reload tore down the list — and the
+                  // pull-to-refresh control with it — mid-gesture.
+                  if (snapshot.connectionState != ConnectionState.done &&
+                      !snapshot.hasData) {
+                    return const Center(
+                      child: CircularProgressIndicator.adaptive(),
+                    );
                   }
                   if (snapshot.hasError) {
                     return LoadFailure(
@@ -144,15 +150,14 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
                       ),
                     );
                   }
-                  return RefreshIndicator(
-                    // Awaited so the spinner stays up until the query has
-                    // actually resolved; `async => _reload()` returns void and
-                    // dismisses immediately.
+                  return RefreshIndicator.adaptive(
+                    // Awaits the real queries, so the spinner stays up exactly
+                    // until fresh data is in (it used to wait a fixed 300ms).
+                    // A failure is shown by the builder, not thrown here.
                     onRefresh: () async {
                       _reload();
-                      await Future<void>.delayed(
-                        const Duration(milliseconds: 300),
-                      );
+                      await Future.wait<Object?>([_history, _totals])
+                          .catchError((Object _) => const <Object?>[]);
                     },
                     child: ShelfContentFrame(
                       child: ListView(
@@ -223,6 +228,7 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
 
   Future<void> _openAddSheet() async {
     final saved = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => Padding(
@@ -266,6 +272,7 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
 
   Future<void> _openEditSheet(ReadingSession session) async {
     final saved = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (_) => Padding(
@@ -311,35 +318,20 @@ class _ReadingHistoryScreenState extends State<ReadingHistoryScreen> {
   /// Deleting is destructive and changes every derived statistic, so it is
   /// always confirmed, and the dialog names the exact session being removed.
   Future<void> _confirmDelete(ReadingSession session) async {
-    final c = context.c;
     final shelf = ShelfScope.read(context);
     final bookTitle = shelf.bookById(session.bookId)?.title ?? 'this book';
     final day = formatSessionDay(session.startedAt.toLocal());
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete this session?'),
-        content: Text(
+    final confirmed = await showShelfConfirm(
+      context,
+      title: 'Delete this session?',
+      message:
           '$bookTitle on $day — '
           '${formatSessionPages(session.pagesRead)} in '
           '${formatSessionDuration(session.duration)}.\n\n'
           'Deleting it updates your history, analytics, streak and goals. '
           'This cannot be undone.',
-          style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: TextButton.styleFrom(foregroundColor: c.danger),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete',
     );
 
     if (confirmed != true || !mounted) return;
@@ -397,7 +389,6 @@ class _HistorySummary extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.cardPadding),
       decoration: BoxDecoration(
         color: c.card,
-        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Column(

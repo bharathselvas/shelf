@@ -146,6 +146,12 @@ void main() {
       await tester.tap(find.text('End Session'));
       await tester.pumpAndSettle();
 
+      // Confirm the page in the "Ended on page" sheet.
+
+      await tester.tap(find.text('Save session'));
+
+      await tester.pumpAndSettle();
+
       final stored = await sessions.recentSessions();
       expect(stored, hasLength(1));
       expect(stored.single.pagesRead, 27);
@@ -311,10 +317,47 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('End Session'));
       await tester.pumpAndSettle();
+      // Confirm the page in the "Ended on page" sheet.
+      await tester.tap(find.text('Save session'));
+      await tester.pumpAndSettle();
 
       expect(find.text('READING HISTORY'), findsOneWidget);
       expect(find.text('Pages 100 → 130'), findsOneWidget);
       expect(find.text('30 pages · 30 min'), findsOneWidget);
+    });
+  });
+
+  group('logging pages during a session', () {
+    testWidgets('the stepper and the Ended-on-page sheet save the page', (
+      tester,
+    ) async {
+      await build([_entry('b1', currentPage: 100)]);
+      await pumpTall(
+        tester,
+        BookDetailScreen(book: _entry('b1', currentPage: 100)),
+      );
+      await tester.tap(find.text('Start Reading Session'));
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(minutes: 20));
+
+      // Live: + on the session screen moves the current page.
+      await tester.tap(find.bySemanticsLabel('Next page').first);
+      await tester.pumpAndSettle();
+      expect(state.bookById('b1')!.currentPage, 101);
+
+      // On End: the sheet starts at the logged page and can move on.
+      await tester.tap(find.text('End Session'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 page this session'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Next page').last);
+      await tester.pumpAndSettle();
+      expect(find.text('2 pages this session'), findsOneWidget);
+      await tester.tap(find.text('Save session'));
+      await tester.pumpAndSettle();
+
+      expect(state.activeSession, isNull);
+      expect(state.bookById('b1')!.currentPage, 102);
+      expect(find.text('Pages 100 → 102'), findsOneWidget);
     });
   });
 
@@ -425,6 +468,52 @@ void main() {
         find.text('${months[local.month - 1].toUpperCase()} ${local.day}'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('tapping a row edits it', (tester) async {
+      await build([_entry('b1', currentPage: 1)]);
+      await recordSession('b1', 26, 25);
+      final session = (await sessions.recentSessions()).single;
+      final edited = <String>[];
+
+      await pumpTall(
+        tester,
+        Scaffold(
+          body: SessionHistoryList(
+            sessions: [session],
+            onEdit: (s) => edited.add(s.id),
+          ),
+        ),
+      );
+      await tester.tap(find.textContaining('Pages'));
+      await tester.pumpAndSettle();
+      expect(edited, [session.id]);
+    });
+
+    testWidgets('swiping left asks to delete and leaves the row to the '
+        'caller', (tester) async {
+      await build([_entry('b1', currentPage: 1)]);
+      await recordSession('b1', 26, 25);
+      final session = (await sessions.recentSessions()).single;
+      final asked = <String>[];
+
+      await pumpTall(
+        tester,
+        Scaffold(
+          body: SessionHistoryList(
+            sessions: [session],
+            onDelete: (s) async => asked.add(s.id),
+          ),
+        ),
+      );
+      await tester.drag(find.textContaining('Pages'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+
+      expect(asked, [session.id]);
+      // The caller confirms and reloads; the row never removes itself, so a
+      // declined delete leaves it in place.
+      expect(find.textContaining('Pages'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

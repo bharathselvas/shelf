@@ -19,17 +19,11 @@ void main() {
     test('constructor clamps an out-of-range page', () {
       expect(ShelfBook(book: book(totalPages: 100)).currentPage, 0);
       expect(
-        ShelfBook(
-          book: book(totalPages: 100),
-          currentPage: 500,
-        ).currentPage,
+        ShelfBook(book: book(totalPages: 100), currentPage: 500).currentPage,
         100,
       );
       expect(
-        ShelfBook(
-          book: book(totalPages: 100),
-          currentPage: -5,
-        ).currentPage,
+        ShelfBook(book: book(totalPages: 100), currentPage: -5).currentPage,
         0,
       );
     });

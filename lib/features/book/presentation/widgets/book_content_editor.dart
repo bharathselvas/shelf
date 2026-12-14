@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../core/theme/app_icons.dart';
 
 /// The text plus optional page of a note or quote.
 class BookTextDraft {
@@ -45,8 +46,7 @@ class BookContentEditorSheet extends StatefulWidget {
   });
 
   @override
-  State<BookContentEditorSheet> createState() =>
-      _BookContentEditorSheetState();
+  State<BookContentEditorSheet> createState() => _BookContentEditorSheetState();
 }
 
 class _BookContentEditorSheetState extends State<BookContentEditorSheet> {
@@ -121,7 +121,7 @@ class _BookContentEditorSheetState extends State<BookContentEditorSheet> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(AppIcons.xmark),
                   tooltip: 'Cancel',
                 ),
               ],
@@ -129,7 +129,9 @@ class _BookContentEditorSheetState extends State<BookContentEditorSheet> {
             const SizedBox(height: AppSpacing.md),
             Text(
               widget.label,
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -180,7 +182,11 @@ class _BookContentEditorSheetState extends State<BookContentEditorSheet> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.error_outline, size: 16, color: c.danger),
+                  Icon(
+                    AppIcons.exclamationmarkCircle,
+                    size: 16,
+                    color: c.danger,
+                  ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -258,13 +264,10 @@ class _BookmarkEditorSheetState extends State<BookmarkEditorSheet> {
       return;
     }
     final label = _label.text.trim();
-    Navigator.pop(
-      context,
-      (
-        page: int.parse(_page.text.trim()),
-        label: label.isEmpty ? null : label,
-      ),
-    );
+    Navigator.pop(context, (
+      page: int.parse(_page.text.trim()),
+      label: label.isEmpty ? null : label,
+    ));
   }
 
   @override
@@ -285,7 +288,9 @@ class _BookmarkEditorSheetState extends State<BookmarkEditorSheet> {
             const SizedBox(height: AppSpacing.md),
             Text(
               'PAGE',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -298,7 +303,9 @@ class _BookmarkEditorSheetState extends State<BookmarkEditorSheet> {
             const SizedBox(height: AppSpacing.lg),
             Text(
               'LABEL (OPTIONAL)',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -386,7 +393,9 @@ class _ReviewEditorSheetState extends State<ReviewEditorSheet> {
             const SizedBox(height: AppSpacing.lg),
             Text(
               'REVIEW (OPTIONAL)',
-              style: AppTextStyles.sectionHeader.copyWith(color: c.inkSecondary),
+              style: AppTextStyles.sectionHeader.copyWith(
+                color: c.inkSecondary,
+              ),
             ),
             const SizedBox(height: AppSpacing.xs),
             TextField(
@@ -394,7 +403,9 @@ class _ReviewEditorSheetState extends State<ReviewEditorSheet> {
               maxLines: 5,
               minLines: 3,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(hintText: 'What did you think?'),
+              decoration: const InputDecoration(
+                hintText: 'What did you think?',
+              ),
             ),
             const SizedBox(height: AppSpacing.xl),
             SizedBox(
@@ -403,10 +414,10 @@ class _ReviewEditorSheetState extends State<ReviewEditorSheet> {
                 // Nothing to save until a rating is actually chosen.
                 onPressed: _rating < 1
                     ? null
-                    : () => Navigator.pop(
-                        context,
-                        (rating: _rating, review: _review.text.trim()),
-                      ),
+                    : () => Navigator.pop(context, (
+                        rating: _rating,
+                        review: _review.text.trim(),
+                      )),
                 child: const Text('Save'),
               ),
             ),
@@ -456,7 +467,7 @@ class StarRating extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               tooltip: onChanged == null ? null : 'Rate $value out of 5',
               icon: Icon(
-                value <= rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                value <= rating ? AppIcons.starFill : AppIcons.star,
                 color: value <= rating ? c.wantTag : c.inkTertiary,
               ),
             ),

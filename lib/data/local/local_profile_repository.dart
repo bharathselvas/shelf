@@ -13,7 +13,7 @@ import '../../../domain/repositories/profile_repository.dart';
 /// account data or a credential.
 class LocalProfileRepository implements ProfileRepository {
   LocalProfileRepository(this._db, {DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final Database _db;
   final DateTime Function() _now;
@@ -45,7 +45,11 @@ class LocalProfileRepository implements ProfileRepository {
   Future<void> saveProfile(UserProfile profile) async {
     final name = profile.name.trim();
     if (name.isEmpty) {
-      throw ArgumentError.value(profile.name, 'name', 'Profile name must be non-empty.');
+      throw ArgumentError.value(
+        profile.name,
+        'name',
+        'Profile name must be non-empty.',
+      );
     }
     if (!_idPattern.hasMatch(profile.id)) {
       throw ArgumentError.value(
