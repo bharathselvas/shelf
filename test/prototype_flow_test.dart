@@ -316,28 +316,17 @@ void main() {
       expect(find.text('TIME ELAPSED'), findsOneWidget);
     });
 
-    testWidgets('Mark as Finished appears in the menu above 90%', (
+    testWidgets('any unfinished book can be marked as finished', (
       tester,
     ) async {
       final state = await shelving([MockCatalogue.interiorArchitecture]);
-      await state.startReading('book-001');
-      await state.updatePage('book-001', 432);
 
       await tester.pumpWidget(
         _wrap(state, BookDetailScreen(book: detailEntry())),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byTooltip('More actions for Interior Architecture'),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Mark as Finished'), findsNothing);
-      await tester.tapAt(const Offset(20, 200));
-      await tester.pumpAndSettle();
-      await state.updatePage('book-001', 433);
-      await tester.pumpAndSettle();
-
+      // Never started: a book read elsewhere can still be completed.
       await tester.tap(
         find.byTooltip('More actions for Interior Architecture'),
       );

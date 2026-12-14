@@ -1313,6 +1313,15 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
     return true;
   }
 
+  /// Marks any unfinished book as completed. One that was never started goes
+  /// through READING first, so the status rules still hold.
+  Future<bool> markFinished(String id) async {
+    if (bookById(id)?.isWantToRead ?? false) {
+      if (!await startReading(id)) return false;
+    }
+    return finish(id);
+  }
+
   /// Moves a book back to WANT_TO_READ. Kept out of the primary flow but needed
   /// so a mis-added book is not permanently stuck in the shelf.
   ///

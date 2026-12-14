@@ -241,7 +241,7 @@ class BookGridCard extends StatelessWidget {
         label: 'Start Reading',
         icon: AppIcons.playFill,
       ),
-    if (book.isReading)
+    if (!book.isFinished)
       const (
         action: 'finish',
         label: 'Mark Finished',

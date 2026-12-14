@@ -983,10 +983,7 @@ class _DetailHeader extends StatelessWidget {
                 color: c.onArtwork,
                 onSelected: (value) => _onMenu(context, shelf, value),
                 actions: () => [
-                  if (book.isReading &&
-                      book.totalPages != null &&
-                      book.totalPages! > 0 &&
-                      book.currentPage / book.totalPages! > 0.9)
+                  if (!book.isFinished)
                     const ShelfAction('finish', 'Mark as Finished'),
                   if (!book.isWantToRead)
                     const ShelfAction('wantToRead', 'Move to Want to Read'),
@@ -1032,7 +1029,7 @@ class _DetailHeader extends StatelessWidget {
         );
         break;
       case 'finish':
-        final ok = await shelf.finish(book.id);
+        final ok = await shelf.markFinished(book.id);
         if (ok) Haptics.success();
         if (ok) {
           await onFinished();

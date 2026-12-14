@@ -51,6 +51,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Start Reading'), findsOneWidget);
+    expect(find.text('Mark Finished'), findsOneWidget);
     expect(find.text('Remove from Shelf'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
 

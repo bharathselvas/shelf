@@ -461,7 +461,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
         final ok = await shelf.startReading(book.id);
         _report(ok, ok ? 'Now reading $title' : shelf.lastFailureMessage);
       case 'finish':
-        final ok = await shelf.finish(book.id);
+        final ok = await shelf.markFinished(book.id);
         if (ok) Haptics.success();
         _report(ok, ok ? 'Finished $title' : shelf.lastFailureMessage);
       case 'wantToRead':
