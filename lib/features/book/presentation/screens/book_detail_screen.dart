@@ -24,6 +24,7 @@ import '../../../session/presentation/widgets/session_editor_form.dart';
 import '../../../session/presentation/widgets/session_history_list.dart';
 import '../../../shared/presentation/widgets/load_failure.dart';
 import '../../../shared/presentation/widgets/shelf_content_frame.dart';
+import '../widgets/genre_picker.dart';
 import '../widgets/book_content_editor.dart';
 import '../widgets/book_content_sections.dart';
 import '../widgets/book_acquisition_section.dart';
@@ -989,6 +990,7 @@ class _DetailHeader extends StatelessWidget {
                     const ShelfAction('finish', 'Mark as Finished'),
                   if (!book.isWantToRead)
                     const ShelfAction('wantToRead', 'Move to Want to Read'),
+                  const ShelfAction('genres', 'Edit genres'),
                   const ShelfAction(
                     'remove',
                     'Remove from Shelf',
@@ -1012,6 +1014,13 @@ class _DetailHeader extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     switch (value) {
+      case 'genres':
+        final picked = await showGenrePicker(context, selected: book.genres);
+        if (picked == null) break;
+        if (!await shelf.updateGenres(book.id, picked)) {
+          messenger.showSnackBar(SnackBar(content: Text(_reason(shelf))));
+        }
+        break;
       case 'wantToRead':
         final ok = await shelf.moveToWantToRead(book.id);
         messenger.showSnackBar(

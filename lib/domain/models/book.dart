@@ -136,6 +136,34 @@ class Book {
     acquiredDate: acquiredDate,
   );
 
+  /// Returns the same record filed under the reader's own choice of genres.
+  Book withGenres(List<String> value) => Book(
+    id: id,
+    title: title,
+    author: author,
+    coverUrl: coverUrl,
+    synopsis: synopsis,
+    genres: List<String>.of(value),
+    totalPages: totalPages,
+    publisher: publisher,
+    publishedDate: publishedDate,
+    language: language,
+    isbn10: isbn10,
+    isbn13: isbn13,
+    previewLink: previewLink,
+    infoLink: infoLink,
+    saleability: saleability,
+    listPrice: listPrice,
+    listPriceCurrency: listPriceCurrency,
+    retailPrice: retailPrice,
+    retailPriceCurrency: retailPriceCurrency,
+    buyLink: buyLink,
+    source: source,
+    price: price,
+    currency: currency,
+    acquiredDate: acquiredDate,
+  );
+
   Book withAcquisitionDetails({
     required String source,
     required double? price,

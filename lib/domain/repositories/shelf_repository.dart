@@ -42,6 +42,9 @@ abstract class ShelfRepository {
   /// Stores a positive page count and clamps the saved progress to it.
   Future<bool> updateTotalPages(String bookId, int totalPages);
 
+  /// Replaces the genres a shelved book is filed under.
+  Future<bool> updateGenres(String bookId, List<String> genres);
+
   /// Removes a book from the library. Returns `false` when absent.
   Future<bool> removeBook(String bookId);
 }

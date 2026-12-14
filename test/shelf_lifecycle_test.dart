@@ -73,6 +73,10 @@ class ExplodingShelfRepository implements ShelfRepository {
       inner.updateTotalPages(bookId, totalPages);
 
   @override
+  Future<bool> updateGenres(String bookId, List<String> genres) =>
+      inner.updateGenres(bookId, genres);
+
+  @override
   Future<bool> removeBook(String bookId) => inner.removeBook(bookId);
 }
 

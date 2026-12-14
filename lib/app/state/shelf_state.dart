@@ -1189,6 +1189,23 @@ class ShelfState extends ChangeNotifier implements ShelfStateHost {
     );
   }
 
+  /// Files a shelved book under [genres], trimmed and without repeats.
+  Future<bool> updateGenres(String bookId, List<String> genres) async {
+    if (bookById(bookId) == null) {
+      _reject(ShelfValidationError.unknownBook);
+      return false;
+    }
+    final seen = <String>{};
+    final cleaned = [
+      for (final genre in genres.map((g) => g.trim()))
+        if (genre.isNotEmpty && seen.add(genre.toLowerCase())) genre,
+    ];
+    return _mutate(
+      () => shelfRepository.updateGenres(bookId, cleaned),
+      onRefused: ShelfValidationError.unknownBook,
+    );
+  }
+
   /// Saves a known positive page count and applies the page-range invariant.
   Future<bool> updateTotalPages(String bookId, int totalPages) async {
     final entry = bookById(bookId);

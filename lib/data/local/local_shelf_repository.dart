@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../../domain/models/book.dart';
@@ -144,6 +146,16 @@ class LocalShelfRepository implements ShelfRepository {
       "WHEN 'finished' THEN ? ELSE MIN(current_page, ?) END WHERE book_id = ?",
       [totalPages, totalPages, bookId],
     );
+    return true;
+  }
+
+  @override
+  Future<bool> updateGenres(String bookId, List<String> genres) async {
+    if (_entryRow(bookId) == null) return false;
+    _db.execute('UPDATE books SET genres = ? WHERE id = ?', [
+      jsonEncode(genres),
+      bookId,
+    ]);
     return true;
   }
 

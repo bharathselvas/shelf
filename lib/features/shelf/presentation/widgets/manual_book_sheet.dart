@@ -4,7 +4,9 @@ import '../../../../app/state/shelf_state.dart';
 import '../../../../core/constants/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
+import '../../../../core/widgets/shelf_grouped_list.dart';
 import '../../../../domain/models/book.dart';
+import '../../../book/presentation/widgets/genre_picker.dart';
 
 /// A deliberately small offline path into the library. Catalogue discovery is
 /// useful, but never a requirement for owning a book on Shelf.
@@ -20,6 +22,7 @@ class _ManualBookSheetState extends State<ManualBookSheet> {
   final _author = TextEditingController();
   final _pages = TextEditingController();
   bool _saving = false;
+  List<String> _genres = const [];
   String? _error;
 
   @override
@@ -54,7 +57,7 @@ class _ManualBookSheetState extends State<ManualBookSheet> {
         title: title,
         author: author,
         coverUrl: '',
-        genres: const [],
+        genres: _genres,
         totalPages: pages,
         source: 'Manual',
       ),
@@ -68,6 +71,11 @@ class _ManualBookSheetState extends State<ManualBookSheet> {
       _saving = false;
       _error = shelf.lastFailureMessage ?? 'That book could not be saved.';
     });
+  }
+
+  Future<void> _pickGenres() async {
+    final picked = await showGenrePicker(context, selected: _genres);
+    if (picked != null && mounted) setState(() => _genres = picked);
   }
 
   @override
@@ -125,6 +133,18 @@ class _ManualBookSheetState extends State<ManualBookSheet> {
                   labelText: 'Page count (optional)',
                   helperText: 'Leave empty when you do not know it.',
                 ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ShelfGroupedSection(
+                margin: EdgeInsets.zero,
+                children: [
+                  ShelfGroupedRow(
+                    title: 'Genre',
+                    value: _genres.isEmpty ? 'None' : _genres.join(', '),
+                    chevron: true,
+                    onTap: _saving ? null : _pickGenres,
+                  ),
+                ],
               ),
               if (_error != null) ...[
                 const SizedBox(height: AppSpacing.sm),

@@ -107,6 +107,19 @@ class MockShelfRepository implements ShelfRepository {
   }
 
   @override
+  Future<bool> updateGenres(String bookId, List<String> genres) async {
+    final index = _library.indexWhere((entry) => entry.id == bookId);
+    if (index == -1) return false;
+    final current = _library[index];
+    _library[index] = ShelfBook(
+      book: current.book.withGenres(genres),
+      status: current.status,
+      currentPage: current.currentPage,
+    );
+    return true;
+  }
+
+  @override
   Future<bool> removeBook(String bookId) async {
     final before = _library.length;
     _library.removeWhere((e) => e.id == bookId);
