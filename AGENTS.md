@@ -73,7 +73,7 @@ See `feedback.md` for architecture notes and prior-phase context, and
 ## Commands
 
 ```bash
-export PATH="/home/bharath/flutter/bin:$PATH"
+export PATH="$HOME/flutter/bin:$PATH"
 
 flutter analyze                       # must be clean
 flutter test                          # full suite, must be green

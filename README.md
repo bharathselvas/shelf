@@ -24,28 +24,37 @@ No account. No cloud. No ads. Your library stays with you.
 </p>
 <p align="center"><sub>Screenshots use sample data.</sub></p>
 
-## Contents
+## What is Shelf?
 
-- [Install](#install)
-- [Features](#features)
-- [Google Books API key](#google-books-api-key)
-- [Privacy](#privacy)
-- [Build from source](#build-from-source)
-- [Architecture](#architecture)
-- [Releasing](#releasing)
-- [Limitations](#limitations)
-- [License](#license)
+Shelf helps you keep track of what you read. Add your books, start a timer when
+you sit down to read, and watch your streak and progress build up. It works
+offline, needs no sign-up, and nobody but you can see your library.
 
-## Install
+**Quick links:** [Get the app](#get-the-app) ·
+[First steps](#first-steps) · [Features](#features) ·
+[Set up book search](#set-up-book-search) · [Questions](#questions) ·
+[Your privacy](#your-privacy) · [For developers](#for-developers)
 
-1. Download **`shelf.apk`** from the
-   [latest release](https://github.com/bharathselvas/shelf/releases/latest).
-2. Open it on your phone (Android 7.0 or newer). When Android asks, allow your
-   browser or file manager to install apps.
+## Get the app
 
-That is the only manual install. Shelf checks for new releases once a day and
-shows an **Update** banner; you can also check in **Settings**. Android always
-asks you to confirm before anything is installed, and your library is kept.
+1. On your Android phone, open the
+   [latest release](https://github.com/bharathselvas/shelf/releases/latest) and
+   tap **`shelf.apk`** to download it.
+2. Open the downloaded file.
+3. If Android says it cannot install from this source, tap **Settings**, turn
+   on **Allow from this source**, then go back.
+4. Tap **Install**.
+
+Works on Android 7.0 and newer. You only do this once: later versions arrive
+inside the app.
+
+## First steps
+
+1. **Add a book.** Open **Shelf** and tap **+**. Type the title in yourself, or
+   [set up book search](#set-up-book-search) to find it with its cover.
+2. **Start reading.** Open the book and tap **Start Reading Session**.
+3. **Set a daily goal.** Go to **Profile → Settings → Daily reading goal**.
+4. **Keep what you like.** Save quotes and notes from the book's page.
 
 ## Features
 
@@ -80,26 +89,62 @@ asks you to confirm before anything is installed, and your library is kept.
 > Genres, "mark as finished" for unread books and the new insights are in the
 > source and arrive with the release after 1.2.0.
 
-## Google Books API key
+## Set up book search
 
-Shelf ships **without** a key. Everything works without one except searching
-Google Books, for which you use your own free key:
+Searching for books uses Google Books, which needs a free key of your own.
+Shelf does not ship with one. It takes about five minutes, once.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create or pick
-   a project.
-2. Enable the
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a
+   project (any name).
+2. Turn on the
    [Books API](https://console.cloud.google.com/apis/library/books.googleapis.com).
-3. Open **Credentials**, then **Create API key**.
-4. Restrict the key to the Books API. Do **not** add an Android app restriction:
-   Shelf's requests do not carry the headers it checks, so Google would refuse
-   them.
-5. In Shelf, tap **Add your Google Books API key** on the search screen, or open
-   **Profile → Settings → Book search**. Paste the key and tap **Save**.
+3. Go to **Credentials → Create credentials → API key** and copy the key.
+4. Edit the key and restrict it to the **Books API**. Leave the application
+   restriction set to **None**, or Google will refuse Shelf's searches.
+5. In Shelf, tap **Add your Google Books API key** on the search screen (or
+   **Profile → Settings → Book search**), paste it, and tap **Save**.
 
-The key stays on your device, is sent only to Google, and is left out of
-backups.
+The key stays on your phone and is not included in your backups.
 
-## Privacy
+## Questions
+
+<details>
+<summary><b>How do updates work?</b></summary>
+
+Shelf checks once a day when you open it. If there is a new version, an
+**Update** banner appears. You can also go to
+**Profile → Settings → Check for updates**. Android asks you to confirm, and
+your library stays as it is.
+</details>
+
+<details>
+<summary><b>How do I move my library to a new phone?</b></summary>
+
+Export it from **Settings**, copy the file to the new phone, install Shelf there
+and import the file. Do this now and then anyway: Shelf has no cloud backup.
+</details>
+
+<details>
+<summary><b>Will I lose my books if I uninstall?</b></summary>
+
+Yes. Everything lives on your phone, so export a backup first.
+</details>
+
+<details>
+<summary><b>Book search says it needs a key, or finds nothing.</b></summary>
+
+Add your key as described in [Set up book search](#set-up-book-search), then use
+**Check** next to the key field. If Google refuses it, make sure the Books API
+is turned on and the key has no app restriction.
+</details>
+
+<details>
+<summary><b>Is there an iPhone version?</b></summary>
+
+Not as a download. The code builds for iOS, but no iOS releases are published.
+</details>
+
+## Your privacy
 
 Your library, sessions and notes are stored in a SQLite database on your phone.
 There are no analytics, ads, accounts or sync. Android cloud backup is turned
@@ -119,7 +164,12 @@ installer.
 **Backups are plain text.** An exported file contains your reading data, so
 store it somewhere you trust.
 
-## Build from source
+## For developers
+
+<details>
+<summary><b>Build, test, architecture and releasing</b></summary>
+
+### Build from source
 
 You need Flutter 3.47 (Dart 3.13), the Android SDK and JDK 17.
 
@@ -146,7 +196,7 @@ flutter test --run-skipped --dart-define=GOOGLE_BOOKS_API_KEY=your-key \
   test/google_books_live_test.dart
 ```
 
-## Architecture
+### Architecture
 
 ```text
 features/**/presentation      screens and widgets
@@ -166,7 +216,7 @@ data/local · data/google_books
   version 5, and versions 1 to 5 can be restored.
 - No state management package and no UI kit.
 
-## Releasing
+### Releasing
 
 Pushing code updates nobody. Publishing a GitHub release does:
 
@@ -189,12 +239,12 @@ their library. To release your own fork, set `SHELF_EXPECTED_CERT` to your
 certificate's SHA-256 and `SHELF_RELEASES_REPO` to your repository, and change
 the update address in `lib/core/update/update_service.dart`.
 
-## Limitations
+</details>
 
-- No cloud backup or sync between devices; export a backup yourself.
-- The database is not encrypted by the app.
-- No iOS releases. iOS cannot install updates from inside an app.
-- Book search needs a connection and your own API key.
+## Found a problem?
+
+[Open an issue](https://github.com/bharathselvas/shelf/issues) and say what you did,
+what happened and your Android version. Please leave your API key out.
 
 ## License
 
