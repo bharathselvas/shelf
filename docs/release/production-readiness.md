@@ -97,7 +97,7 @@ hermetic default.
 ## Data, offline behavior, privacy
 
 The architecture and manifest inspected in this worktree use SQLite for reader
-data. The database schema is version 5. Core library, progress, session,
+data. The database schema is version 6. Core library, progress, session,
 notes, bookmark, quote, review, goals, and settings behavior is exercised by the
 automated suite, but restart persistence and import replacement were not
 manually exercised against populated device data during this QA pass.

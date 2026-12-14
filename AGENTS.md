@@ -4,26 +4,32 @@ Flutter, Android-first, local-first reading tracker. **SQLite is the only
 reader-data backend.** There is no account, cloud storage, sync, or Google
 sign-in. Google Books is used only for optional public book discovery.
 
-## UI is frozen — read this first
+## UI direction — read this first
 
-The Shelf UI is **reviewed and approved**. Treat it as a contract.
+On **2026-12-11** the owner authorized an **iOS-style design on every platform,
+Android included**. That redesign is now the approved UI, and it is a contract
+like the one before it:
 
-- **Do not change** screen layouts, navigation, spacing, typography, colours,
-  themes, card structure, or visual hierarchy without explicit authorization.
-- "This would look better", "it's inconsistent", or "Material would do it this
-  way" are **not** authorization.
-- If a feature needs a new visual element and **no existing pattern can
-  accommodate it**, **stop and ask before designing it.**
+- **Do not change** layouts, navigation, spacing, typography, colours, themes
+  or visual hierarchy without explicit authorization. "Material would do it
+  this way" is not authorization.
+- Build new UI from the shared primitives, not one-off widgets:
+  `ShelfLargeTitlePage` / `ShelfSliverNavBar`, `ShelfGroupedSection` /
+  `ShelfGroupedRow`, `ShelfSegmented`, `showShelfConfirm`,
+  `showShelfActions` / `ShelfMoreButton`, `showShelfDatePicker`, `ShelfAvatar`,
+  `Haptics`, `AppIcons` (never `Icons.*`).
+- If a feature needs a visual element **no existing pattern can accommodate**,
+  **stop and ask before designing it.**
+- Gesture-only actions (long-press, swipe) must also be accessibility custom
+  actions. Nothing may truncate or clip at 200% text: segmented controls fall
+  back to wrapping, and grids measure their text.
+- Screen goldens live in `test/goldens/` (tagged `golden`, skipped by default):
+  `flutter test --run-skipped --tags golden test/goldens`. Regenerate with
+  `--update-goldens` only for an authorized visual change, and review the PNGs.
 
-Before touching UI, read:
-
-- `docs/design/shelf-ui-baseline.md` — the approved UI as it exists, plus
-  verified gaps.
-- `docs/design/android-quality-checklist.md` — the pre-review gate.
-
-The `flutter-ui-quality` skill (`.opencode/skills/flutter-ui-quality/SKILL.md`)
-carries the detailed conventions. Invoke it with `/flutter-ui-quality` or by
-asking for it by name.
+Before touching UI, read `docs/design/shelf-design-system.md` (the iOS
+conventions) and `docs/design/android-quality-checklist.md` (the pre-review
+gate). `docs/design/shelf-ui-baseline.md` records the pre-redesign UI.
 
 ## Architecture — do not redesign
 
@@ -45,7 +51,7 @@ features/**/presentation → app/state (ShelfState, ChangeNotifier) → domain/r
 - **No** Riverpod / Bloc / GetIt / Freezed. **No** component or UI kit — do not
   add one.
 - No direct SQLite imports under `lib/features/`.
-- Schema is `shelfSchemaVersion = 4`; transfer is v3 and accepts v1–v3. Do not
+- Schema is `shelfSchemaVersion = 6`; transfer is v5 and accepts v1–v5. Do not
   change schemas without explicit instruction.
 
 See `feedback.md` for architecture notes and prior-phase context, and
@@ -81,6 +87,14 @@ flutter build apk --release
 
 `dart_test.yaml` keeps the default suite hermetic. Live Google Books tests are
 tagged `network` and skipped unless you pass `--run-skipped`.
+
+## Publishing an update
+
+Raise `version:` in `pubspec.yaml`, `flutter build apk --release` (no
+dart-define file: the APK is public), then `tool/release.sh "notes"`, which
+creates a release on this repo. No API key is ever built in (BYOK). The app
+side is `lib/core/update/` and `android/.../Updater.kt`. Publish only when the
+owner asks.
 
 ## Signing — do not get this wrong
 

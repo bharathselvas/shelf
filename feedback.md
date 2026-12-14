@@ -24,7 +24,7 @@ features/**/presentation → app/state (ShelfState) → domain/repositories
 - `ShelfApp.state` is required. Tests construct state through
   `test/test_state.dart`.
 - No Riverpod, Bloc, GetIt, Freezed, cloud backend, or UI kit.
-- SQLite schema version is 4; JSON transfer format is v3 and reads v1–v3.
+- SQLite schema version is 6; JSON transfer format is v5 and reads v1–v5.
 - Read [AGENTS.md](AGENTS.md), the approved UI baseline, and the Android quality
   checklist before making changes.
 

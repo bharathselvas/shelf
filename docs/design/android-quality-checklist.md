@@ -11,14 +11,22 @@ Official references:
 - <https://docs.flutter.dev/ui/accessibility>
 
 > **UI-freeze reminder.** This checklist verifies quality *within* the approved
-> design. Passing every item does not authorize a visual change. See § 12.
+> design — since 2026-12-11 the iOS-style design described in
+> `shelf-design-system.md`, on every platform. Passing every item does not
+> authorize a visual change. See § 12.
+>
+> iOS additions: tap targets are **44×44 pt** minimum (Shelf keeps 48 where a
+> control already had it); every gesture-only action (long-press, swipe) is
+> also an accessibility custom action; nothing truncates at 200% text; the
+> screen goldens (`flutter test --run-skipped --tags golden test/goldens`) are
+> reviewed in light, dark and large text.
 
 ---
 
 ## 1. Touch targets
 
-- [ ] Every interactive element has a tap target of at least **48×48** logical
-      pixels.
+- [ ] Every interactive element has a tap target of at least **44×44** logical
+      pixels (iOS HIG; 48 where Material controls remain).
 - [ ] Small-looking controls get an explicit `minimumSize` or
       `MaterialTapTargetSize.padded` rather than relying on defaults.
 - [ ] The bottom nav (icon-only by design) still exposes each tab's label to

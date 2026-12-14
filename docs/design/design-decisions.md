@@ -64,6 +64,18 @@ palette colors, and the gradient can be turned off.
 | D-11 | Use component themes first; create shared widgets only for stable repeated behavior. | Approved | This respects the no-UI-kit constraint and prevents a redesign from creating a second component architecture. |
 | D-12 | Require accessibility, edge-to-edge, and device verification before release. | Binding for implementation | The redesign affects contrast, typography, insets, focus, and layout. Screenshot/device checks must cover dark/light, 200% text, IME, narrow/wide windows, and long content. |
 
+## Owner-approved quote share studio refresh (2026-11-27)
+
+The owner supplied a quote-share-sheet reference and approved applying its
+compact, image-first controls to the existing share studio. Keep the Collected
+lines screen and its search, favorites, grouping, and quote-management flows
+unchanged. Use a portrait preview with a 4:5 minimum ratio that grows to keep
+long quote text readable; provide horizontally browsable background swatches,
+three bundled-Inter styles, the existing gradient toggle, and a bottom action
+row for save, copy, and share. Reuse Shelf semantic colors, text styles,
+spacing, radii, Material feedback, and the existing Gallery/share APIs. Do not
+add the reference's Google Fonts, palette, auto-size, or gallery dependencies.
+
 ## Pre-redesign audit
 
 The following were observations of the existing implementation before the
@@ -167,3 +179,36 @@ grouped by currency because Shelf has no exchange-rate service. Period spending
 uses `acquiredDate`; books with no date remain in lifetime totals only. The
 daily 20-minute ring is a display-only default, not a persisted reader preference.
 Cost-per-hour is withheld until at least one hour of recorded reading exists.
+
+## Owner-approved visual refresh (2026-12-12)
+
+The owner asked for, and approved a plan for, a more attractive Home, Book
+Detail, Analytics, Profile and Quotes, black bars, and a quote card modelled on
+the BitChord player's "Share lyrics" card.
+
+- **Artwork backdrop** (`core/images/artwork_backdrop.dart`) is the one new
+  visual element: a book cover decoded at 128 px, box-blurred three times off
+  the UI isolate, cached by URL and drawn under a dark shade
+  (`ShelfColors.artworkScrim`, 34→48→64% black). Without a cover the book's
+  `coverColorsFor(id)` palette is used. White type on it uses `onArtwork` /
+  `onArtworkSecondary`. Used by the Home hero, Quote of the day, the Book
+  Detail header and the share card. It replaces Book Detail's live
+  `ImageFiltered` blur, which re-ran every scroll frame.
+- **Bars:** `navigationGlass` matches the canvas (black in dark mode) so the
+  nav bar and tab bar no longer read as a grey band.
+- **Home:** date overline, greeting on one line and the name large on the
+  next; Today / Streak / This week tiles (stacked at large text); artwork hero.
+- **Book Detail:** artwork header with progress / pages left / time to finish,
+  and Progress · Notes · About tabs instead of one long column.
+- **Heatmap:** levels are relative to the reader's own 95th-percentile day
+  (`heatScaleMax` / `relativeHeatLevel`), drawn on `heatScale`; years start at
+  the first year with reading. This supersedes the absolute bands for the
+  Profile heatmap only; tooltips and semantics still give exact minutes.
+- **Quotes:** By book is first and the default. The share sheet renders the
+  card with `dart:ui` (`QuoteCardRenderer`): Story 1080×1920 with a frosted
+  panel, or Card 1080 wide fitted to the quote, type chosen from a size ladder
+  (96→32) whose floor grows the card instead of shrinking the type.
+  Reimplemented from BitChord's proportions (GPL-3; no code copied).
+- **Profile photo** is picked from the gallery, cropped square to 512 px and
+  kept at `<documents>/avatar/avatar-<n>.png`; its `file:` URI goes in the
+  existing `avatar_url` column. Export carries the path, not the photo.

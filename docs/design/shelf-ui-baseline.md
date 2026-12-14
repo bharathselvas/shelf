@@ -1,5 +1,11 @@
 # Shelf UI baseline
 
+> **Historical record (pre-2026-12-11).** This describes the Material UI that
+> existed before the owner-authorized iOS redesign. Do not use it to restore
+> that look. The current conventions are in
+> [shelf-design-system.md](shelf-design-system.md); the current screens are
+> pinned by the goldens in `test/goldens/screens/`.
+
 A description of the Shelf UI **as it exists in this repository**. It exists so
 future work can match the current appearance instead of reinterpreting it.
 
@@ -17,7 +23,7 @@ unverified suspicions are marked as such.
 
 ## 1. Navigation
 
-A single root shell, `ShelfRootScreen`, holds five screens
+A single root shell, `ShelfRootScreen`, holds four screens
 in an `IndexedStack` with a custom bottom navigation bar (`_ShelfBottomNav`,
 `lib/main.dart:495`). Tab state is local (`_selectedIndex`), so tab switches
 preserve scroll position and in-progress state.
@@ -26,11 +32,12 @@ preserve scroll position and in-progress state.
 | --- | --- | --- |
 | Home | `HomeScreen` | `lib/features/home/presentation/screens/home_screen.dart` |
 | Shelf | `ShelfScreen` | `lib/features/shelf/presentation/screens/shelf_screen.dart` |
-| Quotes | `QuotesScreen` | `lib/features/quotes/presentation/screens/quotes_screen.dart` |
 | Analytics | `AnalyticsScreen` | `lib/features/analytics/presentation/screens/analytics_screen.dart` |
 | Profile | `ProfileScreen` | `lib/features/profile/presentation/screens/profile_screen.dart` |
 
-Navigation labels are `Home`, `Shelf`, `Quotes`, `Analytics`, `Profile`.
+Navigation labels are `Home`, `Shelf`, `Analytics`, `Profile`. Quotes are a
+library tool reached from Profile, so they remain available without competing
+with the everyday reading loop.
 The bottom navigation is a floating, blurred translucent panel with a moving
 selected-tab indicator. High-contrast mode uses opaque semantic surfaces.
 
@@ -188,15 +195,16 @@ one:
 
 ### Quote collection
 
-Quotes have a dedicated tab that gathers locally saved quotes from every book
+Quotes are a library tool reached from Profile that gathers locally saved quotes from every book
 and reader-written personal quotes. The collection can shuffle, browse a cover
 grid by book (including Personal), or show favorites. Selecting a book opens
 only its matching quotes; the animated arrangement selector has no selected
 check or ripple. A collapsible search matches quote text, book title, and
-author. Selecting a quote opens an image editor with cover-derived and
-additional preset colors, a subtle-gradient option, and font-style options.
-The square, sharp-corner PNG can be shared or saved to Gallery. Typography
-remains within bundled Inter styles, and quote text remains local.
+author. Selecting a quote opens a share studio with a portrait preview, horizontally
+scrollable semantic background swatches, bundled Inter font styles, and a
+subtle-gradient option. The preview grows for long quote text rather than
+shrinking or clipping it. The image can be saved to Gallery, shared, or copied
+as text. Quote text remains local.
 
 ### Home
 

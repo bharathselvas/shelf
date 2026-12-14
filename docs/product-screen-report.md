@@ -16,7 +16,7 @@ tracks books, reading progress, completed reading sessions, goals, and private
 book-related notes. It is not an ebook reader: it records reading rather than
 displaying book text.
 
-- **Persistence:** SQLite on the device. The current schema is version 5.
+- **Persistence:** SQLite on the device. The current schema is version 6.
 - **Accounts and cloud:** No account, sign-in, cloud backend, or sync.
 - **Book discovery:** Google Books is an optional online catalogue search.
   Searching sends the query to Google. A selected result is saved locally, and
@@ -56,6 +56,7 @@ pushed over the root tabs.
 | Shelf | Bottom tab | Saved library, local search, filters, sorting, and book discovery |
 | Analytics | Bottom tab | Period summaries, charts, activity calendar, per-book statistics |
 | Profile | Bottom tab | Local reader identity, all-time dashboard, and navigation to library tools |
+| Quotes | Profile → Quotes | Browse, search, favorite, and share locally saved quotes |
 | Book details | Tap a book from Home, Shelf, search results, Analytics, or Profile | Progress, sessions, private book content, metadata, and book actions |
 | Reading History | Profile → Reading history | Cross-book session list and historical session management |
 | Reading Goals | Profile or Settings → Reading goals | Goal creation and derived progress |
@@ -137,8 +138,11 @@ does not add to today's session totals.
   repeats the failed query.
 - This requires internet for discovery, but not for viewing saved books.
 
-**Not present:** A manual/offline book-creation flow, reader-defined collections
-or tags, or bulk library actions.
+**Manual add:** The add-book action offers a private offline form for title,
+author, and optional page count as well as Google Books discovery. Locally
+created books start in Want to Read and can later be enriched in Book Details.
+
+**Not present:** Reader-defined collections or tags, or bulk library actions.
 
 ### 3.3 Analytics
 
@@ -340,7 +344,7 @@ custom metrics.
 - Import a JSON backup. The app parses and validates it first, previews what it
   contains, then asks before replacing current data. Import is transactional;
   a failed import should leave the existing library intact.
-- The transfer format currently writes version 4 and accepts versions 1–4.
+- The transfer format currently writes version 5 and accepts versions 1–5.
   It includes books/metadata, shelf status/progress, profile/settings,
   sessions, goals, notes, bookmarks, quotes, and reviews.
 - Exported files are plaintext. Treat them as private data.

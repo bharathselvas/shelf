@@ -1,25 +1,55 @@
 # Shelf design system — approved foundation
 
-**Status: approved by the redesign brief dated 2026-11-06; implementation and
-verification are in progress.** The token direction below is the source of
-truth. The prior screen and token facts remain recorded separately in
-[shelf-ui-baseline.md](shelf-ui-baseline.md).
+**Status: superseded in direction on 2026-12-11.** The owner authorized an
+**iOS-style design on every platform, Android included** ("iOS look
+everywhere"). Where this document says "distinctly Android" or "do not copy
+iOS", the 2026-12-11 direction wins; the token *layering* below still holds.
+Prior screen facts remain in [shelf-ui-baseline.md](shelf-ui-baseline.md).
 
 ## 1. Design intent
 
-Shelf should feel like a personal reading journal: editorial rather than
-dashboard-like; calm rather than sparse; distinctly Android in behavior; and
-legible before it is decorative. Content and a screen's primary action set the
-hierarchy. Whitespace, type, and surface contrast do most of the work.
+Shelf should feel like a first-party iOS reading app: content-first, calm,
+legible before decorative, and native in behaviour on every platform. Type,
+grouped surfaces and whitespace carry the hierarchy; the tint (Shelf indigo,
+`#5B5CE2` / dark `#A5B4FC`) marks what is interactive.
+
+### The iOS conventions Shelf follows
+
+- **Navigation:** a blurred, full-width tab bar (icon over a 10pt label); each
+  tab keeps its own navigation stack, so the bar stays visible on pushed pages.
+  Re-tapping the active tab pops to root, then scrolls to top. Pages push with
+  the Cupertino slide and support the edge swipe back.
+- **Titles:** collapsing Large Titles (`ShelfSliverNavBar`,
+  `ShelfLargeTitlePage`); bar buttons in the tint colour. Bar text scale is
+  capped at 1.25× because the bar's height is fixed; content scales freely.
+- **Lists and settings:** inset-grouped sections (`ShelfGroupedSection`,
+  `ShelfGroupedRow`) on the grouped background; separated by fill, not
+  outlines.
+- **Choices:** `ShelfSegmented` (a sliding segmented control that falls back to
+  wrapping pills when a label would be cut); `showShelfActions` /
+  `ShelfMoreButton` (action sheets) instead of popup menus;
+  `showShelfDatePicker` (wheel pickers); `showShelfConfirm` (alerts, Cancel
+  bold, destructive red, cost stated).
+- **Gestures:** long-press a cover for its actions; swipe left to delete a
+  session. Every gesture-only action is also a named accessibility custom
+  action.
+- **Icons:** `AppIcons`, SF Symbol names mapped to `CupertinoIcons`. Features
+  never name an icon font directly.
+- **Type:** the iOS Dynamic Type ramp (`AppTextStyles`); SF on iOS, bundled
+  Inter elsewhere (SF cannot be redistributed for Android).
+- **Feel:** bouncing scroll, no ink splash, `Haptics` (selection on segment
+  changes, success on finishing a book), Hero covers from the shelf into Book
+  Detail. Reduce Motion disables the Hero flight.
 
 ### Non-goals
 
-- Do not copy iOS navigation, icons, or proprietary typography.
 - Do not use blur or translucency on book metadata, forms, list rows, charts,
-  reading notes, or other dense content.
+  reading notes, or other dense content (bars and the tab bar only; opaque in
+  high contrast).
 - Do not make every group a bordered card or use green as decoration.
-- Do not replace the current state/domain/repository architecture or add a UI
-  kit.
+- Do not replace the current state/domain/repository architecture or add a
+  third-party UI kit. Flutter's own `cupertino` library is part of the SDK and
+  is the basis of the primitives above.
 
 ## 2. Token architecture
 
