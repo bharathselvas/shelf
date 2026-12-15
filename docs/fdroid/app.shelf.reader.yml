@@ -5,9 +5,9 @@
 # user-facing text (title, descriptions, screenshots, changelogs) is read from
 # fastlane/metadata/android/en-US in this repository, so it is not repeated here.
 #
-# Before submitting: cut the release tag named in `commit:` below, and run
-# `fdroid lint` and `fdroid build` from a fdroiddata checkout. The srclib and
-# SDK/NDK versions are what the reviewers will check first.
+# The tag named in `commit:` below (v1.2.2) is published. Steps for submitting
+# this are in SUBMITTING.md next to this file. The Flutter srclib version and
+# the SDK/NDK versions are what the reviewers will check first.
 
 Categories:
   - Reading
