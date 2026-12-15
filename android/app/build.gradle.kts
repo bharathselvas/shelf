@@ -1,4 +1,5 @@
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -53,6 +54,27 @@ fun releaseSigningValue(key: String): String? {
 val missingReleaseSigningKeys = releaseSigningKeys.map { it.first }
     .filter { releaseSigningValue(it) == null }
 
+// ---------------------------------------------------------------------------
+// Store builds (F-Droid)
+//
+// `flutter build apk --release --dart-define=SHELF_UPDATES=false` makes a build
+// that cannot update itself: the Dart side skips the updater, and the install
+// permission and its file provider are removed from the manifest
+// (src/noupdater/AndroidManifest.xml). Such a build is signed by the store that
+// distributes it, so it needs no signing credentials here.
+//
+// Flutter hands every --dart-define to Gradle as the base64, comma-separated
+// `dart-defines` property, which is how one flag drives both halves.
+// ---------------------------------------------------------------------------
+val dartDefines: Map<String, String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(',')
+        ?.filter { it.isNotEmpty() }
+        ?.map { String(Base64.getDecoder().decode(it)) }
+        ?.associate { it.substringBefore('=') to it.substringAfter('=', "") }
+        ?: emptyMap()
+val updatesEnabled = dartDefines["SHELF_UPDATES"] != "false"
+
 android {
     // Application identity. This is a neutral project identifier, not a claim of
     // ownership over any real domain. Confirm or replace it with the project's
@@ -89,6 +111,10 @@ android {
         }
     }
 
+    if (!updatesEnabled) {
+        sourceSets.getByName("release").manifest.srcFile("src/noupdater/AndroidManifest.xml")
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".phase2qa"
@@ -116,7 +142,7 @@ val validateReleaseSigning by tasks.registering {
     group = "verification"
     description = "Fails if release signing credentials are missing or incomplete."
     doLast {
-        if (missingReleaseSigningKeys.isNotEmpty()) {
+        if (updatesEnabled && missingReleaseSigningKeys.isNotEmpty()) {
             throw GradleException(
                 buildString {
                     appendLine("Release signing credentials are missing or incomplete.")

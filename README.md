@@ -78,7 +78,7 @@ show you ads. Shelf does the opposite.
 4. Tap **Install**.
 
 Works on Android 7.0 and newer. You only do this once: later versions arrive
-inside the app. An F-Droid listing is planned (see the [roadmap](#roadmap)).
+inside the app. An F-Droid listing is in progress (see the [roadmap](#roadmap)).
 
 <details>
 <summary><b>Check the download is genuine (optional)</b></summary>
@@ -248,6 +248,15 @@ is turned on and the key has no app restriction.
 </details>
 
 <details>
+<summary><b>Will the F-Droid version update my GitHub install?</b></summary>
+
+No. F-Droid signs its builds with its own key, and Android will not install an
+app over a copy signed with a different key. To switch between the two, export
+a backup first, uninstall, install the other one and import the backup. The
+F-Droid build has no in-app updater: F-Droid delivers its updates.
+</details>
+
+<details>
 <summary><b>Why isn't it on the Play Store?</b></summary>
 
 It is not published there yet. For now you install the APK from GitHub, and the
@@ -271,9 +280,8 @@ Shelf is English only today. If you would like to help with another language,
 
 Nothing here has a date. Pick one up if you like.
 
-- [ ] An [F-Droid](https://f-droid.org/) listing (the metadata is in
-  [`fastlane/`](fastlane/metadata/android/en-US); the in-app updater has to be
-  switched off for that build)
+- [ ] An [F-Droid](https://f-droid.org/) listing (submission in progress; the
+  metadata is in [`fastlane/`](fastlane/metadata/android/en-US))
 - [ ] Translations
 - [ ] Published iOS builds
 - [ ] Shelf's horizontal status row still clips at 200% text on some screens

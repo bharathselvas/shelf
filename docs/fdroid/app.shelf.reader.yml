@@ -1,0 +1,47 @@
+# Draft recipe for the F-Droid inclusion request.
+#
+# It belongs in the fdroiddata repository (https://gitlab.com/fdroid/fdroiddata)
+# as metadata/app.shelf.reader.yml, submitted as a merge request. The
+# user-facing text (title, descriptions, screenshots, changelogs) is read from
+# fastlane/metadata/android/en-US in this repository, so it is not repeated here.
+#
+# Before submitting: cut the release tag named in `commit:` below, and run
+# `fdroid lint` and `fdroid build` from a fdroiddata checkout. The srclib and
+# SDK/NDK versions are what the reviewers will check first.
+
+Categories:
+  - Reading
+License: GPL-3.0-only
+AuthorName: bharathselvas
+WebSite: https://github.com/bharathselvas/shelf
+SourceCode: https://github.com/bharathselvas/shelf
+IssueTracker: https://github.com/bharathselvas/shelf/issues
+Changelog: https://github.com/bharathselvas/shelf/blob/HEAD/CHANGELOG.md
+
+AutoName: Shelf
+
+# Book search uses the Google Books API, with the reader's own key.
+AntiFeatures:
+  NonFreeNet:
+    en-US: Book search uses the Google Books API.
+
+RepoType: git
+Repo: https://github.com/bharathselvas/shelf.git
+
+Builds:
+  - versionName: 1.2.2
+    versionCode: 4
+    commit: v1.2.2
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.47.6
+    rm:
+      - ios
+    build:
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter build apk --release --dart-define=SHELF_UPDATES=false
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.2.2
+CurrentVersionCode: 4

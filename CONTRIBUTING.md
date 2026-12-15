@@ -78,10 +78,19 @@ The full list is in [AGENTS.md](AGENTS.md). The short version:
 Only maintainers publish releases (see `tool/release.sh`). Release builds must
 be signed with the project's key so installed copies can update.
 
-The repository includes F-Droid style metadata under `fastlane/`. The in-app
-updater uses the `REQUEST_INSTALL_PACKAGES` permission, which F-Droid does not
-allow in its own builds, so an F-Droid build needs the updater turned off.
-Help with that is welcome: please open an issue first.
+The repository includes F-Droid metadata under `fastlane/`, and a draft recipe
+in [`docs/fdroid/`](docs/fdroid/app.shelf.reader.yml).
+
+F-Droid does not allow the install permission the in-app updater uses, so its
+build is made without it:
+
+```bash
+flutter build apk --release --dart-define=SHELF_UPDATES=false
+```
+
+That one flag turns off the updater in the app and removes
+`REQUEST_INSTALL_PACKAGES` from the manifest (`android/app/src/noupdater/`).
+Such a build is unsigned: the store signs it, so it needs no keystore.
 
 ## Questions
 

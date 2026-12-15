@@ -55,10 +55,17 @@ Future<void> _startLocalApp() async {
   runApp(ShelfApp(state: state, updates: _buildUpdates()));
 }
 
+/// Off in store builds (`--dart-define=SHELF_UPDATES=false`, used for F-Droid),
+/// where the store, not the app, delivers updates.
+const bool _updatesEnabled = bool.fromEnvironment(
+  'SHELF_UPDATES',
+  defaultValue: true,
+);
+
 /// Android release builds only. Debug and profile builds have their own package
 /// name, so installing a release from them would add a second app.
 UpdateController? _buildUpdates() {
-  if (!kReleaseMode || !Platform.isAndroid) return null;
+  if (!_updatesEnabled || !kReleaseMode || !Platform.isAndroid) return null;
   const platform = AndroidUpdatePlatform();
   return UpdateController(
     UpdateService(client: http.Client(), platform: platform),
