@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an idea for Shelf
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Shelf is local-first: no accounts, no cloud, no ads. Ideas that fit
+        that are most likely to be accepted. For UI changes, a sketch helps.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you do today instead?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      options:
+        - label: Yes, I would like to send a pull request

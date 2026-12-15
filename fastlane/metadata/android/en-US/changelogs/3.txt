@@ -1,0 +1,5 @@
+• Choose or create a book's genres
+• Mark any unfinished book as finished
+• New Insights and Reading habits, with a finish-date estimate
+• Clearer update banner
+• Now licensed under GPL-3.0

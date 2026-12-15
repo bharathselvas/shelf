@@ -1,10 +1,10 @@
-# Shelf design system — approved foundation
+# Shelf design system
 
-**Status: superseded in direction on 2026-12-11.** The owner authorized an
-**iOS-style design on every platform, Android included** ("iOS look
-everywhere"). Where this document says "distinctly Android" or "do not copy
-iOS", the 2026-12-11 direction wins; the token *layering* below still holds.
-Prior screen facts remain in [shelf-ui-baseline.md](shelf-ui-baseline.md).
+Shelf uses an iOS-style design on every platform, Android included. This
+document describes the tokens and conventions behind it. Read it before
+changing any UI, and see
+[android-quality-checklist.md](android-quality-checklist.md) for the review
+checklist.
 
 ## 1. Design intent
 
@@ -104,8 +104,7 @@ pair, `reading` uses the accent pair, and `finished` uses the success pair.
 Charts need a separately tested, colour-blind-distinguishable categorical set
 and a text/table equivalent; status colours are not chart-series colours.
 
-`surfaceFloating` is not a universal card token. If approved after prototype
-and device testing, it is `surfaceRaised` composited at 88% (light) / 92%
+`surfaceFloating` is not a universal card token. Where it is used, it is `surfaceRaised` composited at 88% (light) / 92%
 (dark), with a 1dp `outline` edge and an opaque `surfaceRaised` fallback. Blur
 is optional, bounded to that surface, and must be omitted when it harms
 contrast or scrolling performance.
@@ -114,14 +113,13 @@ contrast or scrolling performance.
 
 Use two roles, not arbitrary per-screen fonts:
 
-| Role | Proposed family | Weights | Purpose |
+| Role | Family | Weights | Purpose |
 | --- | --- | --- | --- |
-| `ui` | Inter (existing bundled family) | 400, 500, 600, 700 | Screen titles, body, controls, metrics, labels, metadata |
+| `ui` | Inter (bundled) | 400, 500, 600, 700 | Screen titles, body, controls, metrics, labels, metadata |
 
-Inter is the approved and only implementation typeface. Editorial quality comes
-from a disciplined hierarchy, weight, line-height, cover imagery, and
-whitespace—not a second font. Source Serif 4 remains an unapproved future
-exploration and must not be bundled or fetched without explicit approval.
+Inter is the only typeface. Editorial quality comes from a disciplined
+hierarchy, weight, line-height, cover imagery, and whitespace, not a second
+font. Do not bundle or fetch another font without discussing it first.
 
 | Token | Family | Size / line height | Weight | Use |
 | --- | --- | --- | --- | --- |
@@ -155,8 +153,8 @@ Base spacing remains a 4dp rhythm to preserve migration simplicity:
 | `space7` | 48 | major page separation only |
 
 Use 20dp horizontal page padding on compact widths and 32dp on medium/wide
-layouts; constrain reading-oriented content to a 680dp max measure. Proposed
-shape tokens: `radiusSmall` 8, `radiusMedium` 14, `radiusLarge` 20, and `pill`
+layouts; constrain reading-oriented content to a 680dp max measure. Shape
+tokens: `radiusSmall` 8, `radiusMedium` 14, `radiusLarge` 20, and `pill`
 999. Use medium for controls/rows, large for sheets/dialogs, and pill only for
 compact status/filter controls.
 
@@ -181,7 +179,7 @@ Shelf widget only when its visual semantics and behavior repeat.
 | Inputs | `surfaceMuted` fill, persistent label where context can be lost, visible focus ring, supporting/error text, and keyboard-safe sheets. |
 | Chips/tabs/status | Labels remain explicit; selected state combines accent/container, text/icon, and semantics—never colour alone. |
 | Lists | Favor calm dividers/whitespace, aligned metadata, and stable leading/trailing actions. Long titles wrap or receive a documented ellipsis policy. |
-| Sheets/dialogs | Opaque by default, accessible title and dismissal, focus-safe, IME-aware. Use the floating token only for a specifically approved overlay. |
+| Sheets/dialogs | Opaque by default, accessible title and dismissal, focus-safe, IME-aware. Use the floating token only for a deliberately chosen overlay. |
 | Progress/charts | Pair visual signals with text values, legends, and accessible summaries. Preserve the existing data truthfulness rule: a load failure is never a zero. |
 | Feedback | Retain loading → error → retry → success and destructive confirmation with the reader's actual cost. |
 
@@ -208,21 +206,19 @@ These are release gates for the redesign, not optional polish:
 - Reflow: compact uses one content column and bottom navigation; medium may
   use a 2-column book grid and a navigation rail if testing shows it improves
   reach/use; expanded may use a shelf/list-detail composition only after a
-  separate approved navigation design. No wide layout is assumed from a
+  separate navigation design. No wide layout is assumed from a
   stretched phone screen.
 - Verification: inspect compact/narrow, typical phone, landscape or split
   window, medium/expanded, keyboard-open forms, light/dark, and 200% text.
   Record actual dimensions and use screenshot tests before changing references.
 
-## 8. Implementation boundary and remaining gates
+## 8. Implementation boundary
 
-The approved redesign may change presentation and theme infrastructure only.
-Do not change business logic, persistence, domain models, repository contracts,
-or the database. Preserve the four root destinations, IndexedStack state, and
-pushed-route behavior.
+The design may change presentation and theme infrastructure only. Do not
+change business logic, persistence, domain models, repository contracts, or the
+database as part of a visual change. Preserve the four root destinations,
+IndexedStack state, and pushed-route behavior.
 
-The theme foundation, constrained content framing, and responsive layouts are
-implemented in part. Remaining release gates are full-screen review on a
-representative Android device in both themes, navigation and interaction
-verification, keyboard/system-inset checks, and visual inspection at narrow
-and expanded window sizes. Do not claim those checks without performing them.
+Before a UI change is done, verify it in both themes, at narrow and wide window
+sizes, with the keyboard open, and at 200% text. Do not claim a check you did
+not perform.

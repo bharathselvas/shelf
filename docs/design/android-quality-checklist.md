@@ -10,10 +10,10 @@ Official references:
 - <https://docs.flutter.dev/ui/adaptive-responsive>
 - <https://docs.flutter.dev/ui/accessibility>
 
-> **UI-freeze reminder.** This checklist verifies quality *within* the approved
-> design — since 2026-12-11 the iOS-style design described in
-> `shelf-design-system.md`, on every platform. Passing every item does not
-> authorize a visual change. See § 12.
+> **Design-consistency reminder.** This checklist verifies quality *within*
+> Shelf's iOS-style design, described in `shelf-design-system.md`, on every
+> platform. Passing every item does not mean a new visual pattern is welcome:
+> see § 12.
 >
 > iOS additions: tap targets are **44×44 pt** minimum (Shelf keeps 48 where a
 > control already had it); every gesture-only action (long-press, swipe) is
@@ -44,10 +44,9 @@ Official references:
       (ellipsis or wrap) — this app has arbitrarily long titles.
 - [ ] No `RenderFlex` overflow in logs or in widget tests.
 
-### Two rules that came out of the Phase 1 polish pass
+### Two rules learned from narrow-screen testing
 
-Both were found by rendering the app at 354dp (the width of the device the
-work was verified on) at 200% text. They generalise.
+Both were found by rendering the app at 354dp at 200% text. They generalise.
 
 - **Never use `FittedBox(fit: BoxFit.scaleDown)` to make text fit.** It hides
   the overflow by shrinking the text below the size the reader asked for —
@@ -206,28 +205,23 @@ occurs.
       just a screenshot.
 - [ ] `flutter analyze` clean, `flutter test` green, `dart format` applied.
 
-> **Known gap:** this repo has **no golden or screenshot tests**
-> (`matchesGoldenFile` count is 0). Nothing automatically catches an unintended
-> visual change today, so steps 1–11 are the only defence. Treat a visual diff
-> you did not intend as a bug.
+> **Golden tests:** screen snapshots live in `test/goldens/` (tagged `golden`,
+> skipped by default). Run them with
+> `flutter test --run-skipped --tags golden test/goldens` and review any diff:
+> treat a visual change you did not intend as a bug.
 
-## 12. UI-freeze rule (authorisation, not verification)
+## 12. Keep the design consistent
 
-> **Status:** the Phase 1 polish pass was explicitly authorised to fix the
-> verified UI defects and improve layout, spacing, hierarchy and states. That
-> authorisation covered those specific changes. The freeze remains the default
-> for anything beyond them.
+Shelf's look is deliberate. Please do not change screen layouts, navigation,
+spacing, typography, colours, themes, card structure or visual hierarchy in a
+bug-fix or feature pull request without discussing it in an issue first.
 
-**Do not change screen layouts, navigation, spacing, typography, colours,
-themes, card structure, or visual hierarchy without explicit authorization.**
+- [ ] The change is bug-fix or behaviour-only, with **zero** visual difference,
+      or the visual change was agreed in an issue or discussion.
+- [ ] If a feature needs a visual element **no existing pattern in
+      `shelf-design-system.md` can carry**, open an issue and ask **before**
+      designing anything.
 
-- [ ] The change is bug-fix or behaviour-only, with **zero** visual difference —
-      or explicit authorisation exists for the visual change.
-- [ ] If a feature needs a visual element **and no existing pattern in
-      `docs/design/shelf-ui-baseline.md` can carry it**, work has **stopped** and
-      the question has been asked **before** designing anything.
-
-Do not treat "this would look better", "it's inconsistent", or "Material would
-do it this way" as authorization. Read
-`docs/design/shelf-ui-baseline.md` § 1–7 for what is already approved, and match
-it.
+"This would look better", "it's inconsistent" and "Material would do it this
+way" are good reasons to start a discussion, not reasons to skip one. Read
+`shelf-design-system.md` for the conventions, and match them.

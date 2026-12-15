@@ -1,0 +1,28 @@
+Shelf is a private reading tracker that lives entirely on your phone. No account, no cloud, no ads.
+
+<b>Your library</b>
+• Three shelves: Want to Read, Reading and Finished
+• Add books from Google Books search (with your own free key) or by hand, offline
+• Pick genres or create your own
+• Record where each book came from, what it cost and when you got it
+
+<b>Reading</b>
+• A timer for reading sessions, or log pages by hand
+• A daily minutes goal and yearly reading goals
+• Streaks and a yearly activity heatmap
+
+<b>Looking back</b>
+• Reading time and pages by week, month, year or all time
+• An estimate of when you will finish the book you are reading
+• Plain-language findings about when you read most
+
+<b>Notes and quotes</b>
+• Notes, bookmarks, quotes and ratings for each book
+• Quote cards you can save or share, and a quote-of-the-day widget
+
+<b>Your data stays yours</b>
+• Everything is stored in a SQLite database on your phone
+• No analytics, no ads, no sync
+• Export and restore your whole library as a JSON file
+
+Shelf is free software under the GPL-3.0 license.

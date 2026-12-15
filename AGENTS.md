@@ -6,30 +6,29 @@ sign-in. Google Books is used only for optional public book discovery.
 
 ## UI direction — read this first
 
-On **2026-12-11** the owner authorized an **iOS-style design on every platform,
-Android included**. That redesign is now the approved UI, and it is a contract
-like the one before it:
+Shelf uses an **iOS-style design on every platform, Android included**. It is
+deliberate and consistent, so treat it as a contract:
 
 - **Do not change** layouts, navigation, spacing, typography, colours, themes
-  or visual hierarchy without explicit authorization. "Material would do it
-  this way" is not authorization.
+  or visual hierarchy without it being agreed first (an issue, a discussion, or
+  the maintainer's say-so). "Material would do it this way" is not a reason.
 - Build new UI from the shared primitives, not one-off widgets:
   `ShelfLargeTitlePage` / `ShelfSliverNavBar`, `ShelfGroupedSection` /
   `ShelfGroupedRow`, `ShelfSegmented`, `showShelfConfirm`,
   `showShelfActions` / `ShelfMoreButton`, `showShelfDatePicker`, `ShelfAvatar`,
   `Haptics`, `AppIcons` (never `Icons.*`).
 - If a feature needs a visual element **no existing pattern can accommodate**,
-  **stop and ask before designing it.**
+  **stop and ask before designing it.** Open an issue or a discussion.
 - Gesture-only actions (long-press, swipe) must also be accessibility custom
   actions. Nothing may truncate or clip at 200% text: segmented controls fall
   back to wrapping, and grids measure their text.
 - Screen goldens live in `test/goldens/` (tagged `golden`, skipped by default):
   `flutter test --run-skipped --tags golden test/goldens`. Regenerate with
-  `--update-goldens` only for an authorized visual change, and review the PNGs.
+  `--update-goldens` only for an agreed visual change, and review the PNGs.
 
 Before touching UI, read `docs/design/shelf-design-system.md` (the iOS
 conventions) and `docs/design/android-quality-checklist.md` (the pre-review
-gate). `docs/design/shelf-ui-baseline.md` records the pre-redesign UI.
+gate).
 
 ## Architecture — do not redesign
 
@@ -52,10 +51,10 @@ features/**/presentation → app/state (ShelfState, ChangeNotifier) → domain/r
   add one.
 - No direct SQLite imports under `lib/features/`.
 - Schema is `shelfSchemaVersion = 6`; transfer is v5 and accepts v1–v5. Do not
-  change schemas without explicit instruction.
+  change schemas without discussing it first.
 
-See `feedback.md` for architecture notes and prior-phase context, and
-`docs/database-schema.md` for schema detail.
+See `docs/database-schema.md` for schema detail and `CONTRIBUTING.md` for the
+pull request process.
 
 ## Conventions that are easy to break
 
@@ -73,8 +72,6 @@ See `feedback.md` for architecture notes and prior-phase context, and
 ## Commands
 
 ```bash
-export PATH="$HOME/flutter/bin:$PATH"
-
 flutter analyze                       # must be clean
 flutter test                          # full suite, must be green
 dart format <changed files>
@@ -93,21 +90,21 @@ tagged `network` and skipped unless you pass `--run-skipped`.
 Raise `version:` in `pubspec.yaml`, `flutter build apk --release` (no
 dart-define file: the APK is public), then `tool/release.sh "notes"`, which
 creates a release on this repo. No API key is ever built in (BYOK). The app
-side is `lib/core/update/` and `android/.../Updater.kt`. Publish only when the
-owner asks.
+side is `lib/core/update/` and `android/.../Updater.kt`. Only maintainers
+publish releases.
 
 ## Signing — do not get this wrong
 
 - Release signing credentials are **not** in the repo and must be provided via
   `android/key.properties` (git-ignored) or env vars.
 - **Never commit** a keystore, `key.properties`, or `dart-define.json`.
-  `dart-define.example.json` is a safe template.
+  `dart-define.example.json` is a safe template for local dart-defines.
 - Installing over an app signed with a **different key silently fails** and the
   only remedy is uninstall — which **wipes user data**. Check SHA-256 of the
   installed cert against the new APK, and back up `app_flutter/shelf.db` first.
 
 ## Git
 
-- Run `git status --short` before starting; there is uncommitted work in the
-  tree. **Do not reset or discard it.**
+- Run `git status --short` before starting, and do not reset or discard changes
+  you did not make.
 - Do not commit on the user's behalf unless asked.

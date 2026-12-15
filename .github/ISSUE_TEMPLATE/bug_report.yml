@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Shelf does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Please do not paste your Google Books API key
+        or your exported backup file.**
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Shelf version
+      description: Profile → Settings → About
+      placeholder: "1.2.1"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and phone
+      placeholder: "Android 14, Pixel 7"
+    validations:
+      required: true
+  - type: dropdown
+    id: text-size
+    attributes:
+      label: Large text or dark mode?
+      multiple: true
+      options:
+        - Large text or display size
+        - Dark mode
+        - Neither
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
