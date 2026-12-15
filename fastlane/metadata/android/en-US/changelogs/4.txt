@@ -1,0 +1,1 @@
+Behind-the-scenes changes so Shelf can be listed on F-Droid. Nothing else changes.

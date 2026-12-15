@@ -2,7 +2,7 @@ name: shelf
 description: "Shelf - Your personal reading companion"
 publish_to: 'none'
 
-version: 1.2.1+3
+version: 1.2.2+4
 
 environment:
   sdk: ^3.13.0

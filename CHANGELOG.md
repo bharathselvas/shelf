@@ -4,6 +4,12 @@ All notable changes to Shelf are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-15
+
+### Changed
+- Preparing for F-Droid: Shelf can now be built without the in-app updater.
+  Nothing changes in the app you have.
+
 ## [1.2.1] - 2026-12-15
 
 ### Added
@@ -34,5 +40,6 @@ First version: a library with three shelves, reading sessions, goals,
 analytics, notes, quotes and bookmarks, and JSON export and import. All data
 is stored on the device in SQLite.
 
+[1.2.2]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.2
 [1.2.1]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.1
 [1.2.0]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.0
