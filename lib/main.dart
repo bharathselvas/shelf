@@ -32,7 +32,7 @@ import 'data/local/local_reading_session_repository.dart';
 import 'data/local/local_settings_repository.dart';
 import 'data/local/local_shelf_repository.dart';
 import 'data/transfer/shelf_transfer_service.dart';
-import 'data/google_books/google_books_book_repository.dart';
+import 'data/book_search_repository.dart';
 
 /// Composition root: builds the local application state once and hands it to
 /// the widget tree. Reader data never leaves the device.
@@ -75,7 +75,8 @@ UpdateController? _buildUpdates() {
 
 /// Local-first Shelf: SQLite repositories, no auth, durable across restarts.
 ///
-/// Google Books provides catalogue discovery (search). Added books are
+/// Open Library, or Google Books once the reader adds a key, provides catalogue
+/// discovery (search). Added books are
 /// persisted fully in SQLite, so saved shelves work offline forever.
 /// [LocalShelfRepository]/[LocalProfileRepository]/[LocalSettingsRepository]
 /// own all durable state; [ShelfTransferService] provides portable
@@ -85,7 +86,7 @@ Future<ShelfState> _buildLocalState() async {
   final profileRepository = LocalProfileRepository(db);
   return ShelfState(
     shelfRepository: LocalShelfRepository(db),
-    bookRepository: GoogleBooksBookRepository(),
+    bookRepository: BookSearchRepository(),
     profile: await profileRepository.getProfile(),
     // Passed through so the reader can rename themselves: without it the
     // Profile screen would be stuck on the placeholder the build ships with.

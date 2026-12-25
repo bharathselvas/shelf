@@ -95,8 +95,8 @@ with the same key, so Android will only accept real updates over your install.
 
 ## First steps
 
-1. **Add a book.** Open **Shelf** and tap **+**. Type the title in yourself, or
-   [set up book search](#set-up-book-search) to find it with its cover.
+1. **Add a book.** Open **Shelf** and tap **+**. Search for it online to get its
+   cover and details, or type it in yourself.
 2. **Start reading.** Open the book and tap **Start Reading Session**.
 3. **Set a daily goal.** Go to **Profile → Settings → Daily reading goal**.
 4. **Keep what you like.** Save quotes and notes from the book's page.
@@ -109,7 +109,7 @@ with the same key, so Android will only accept real updates over your install.
 
 **📚 Your library**
 - Three shelves: **Want to Read**, **Reading**, **Finished**
-- Add books from Google Books search, or by hand with no connection
+- Search for books online with no account or key, or add them by hand offline
 - Pick genres or create your own
 - Mark any book as finished, even one you read elsewhere
 - Note where each book came from, what it cost and when you got it
@@ -169,21 +169,12 @@ with the same key, so Android will only accept real updates over your install.
 
 ## Set up book search
 
-Book search is **optional**: you can always add books by hand. Searching uses
-Google Books, which needs a free key of your own. Shelf does not ship with one.
-It takes about five minutes, once.
+There is nothing to set up. Search uses [Open Library](https://openlibrary.org),
+a free public book database, and you can always add books by hand.
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a
-   project (any name).
-2. Turn on the
-   [Books API](https://console.cloud.google.com/apis/library/books.googleapis.com).
-3. Go to **Credentials → Create credentials → API key** and copy the key.
-4. Edit the key and restrict it to the **Books API**. Leave the application
-   restriction set to **None**, or Google will refuse Shelf's searches.
-5. In Shelf, tap **Add your Google Books API key** on the search screen (or
-   **Profile → Settings → Book search**), paste it, and tap **Save**.
-
-The key stays on your phone and is not included in your backups.
+If you prefer Google Books, you can add your own free key:
+[step-by-step guide](docs/google-books-key.md). The key stays on your phone and is
+not included in your backups.
 
 ## Your privacy
 
@@ -195,7 +186,8 @@ Shelf uses the network only for:
 
 | When | Who | What is sent |
 | --- | --- | --- |
-| You search for a book | Google Books | Your search words and your API key |
+| You search for a book | Open Library | Your search words |
+| You search after adding your own Google key | Google Books | Your search words and your API key |
 | A cover is shown for the first time | The cover's image host | A request for that image |
 | Once a day, or when you ask | GitHub | A request for the latest release file |
 
@@ -241,11 +233,11 @@ Yes. Everything lives on your phone, so export a backup first.
 </details>
 
 <details>
-<summary><b>Book search says it needs a key, or finds nothing.</b></summary>
+<summary><b>Book search can't find my book, or my Google key doesn't work.</b></summary>
 
-Add your key as described in [Set up book search](#set-up-book-search), then use
-**Check** next to the key field. If Google refuses it, make sure the Books API
-is turned on and the key has no app restriction.
+Try the ISBN from the back cover, or add the book by hand. You can also search
+Google Books with your own free key. The [key guide](docs/google-books-key.md)
+explains how, and what each error means.
 </details>
 
 <details>
@@ -315,7 +307,7 @@ If Shelf helps you read more, a ⭐ on the repo helps other readers find it.
 | App | Flutter 3.47 (Dart 3.13) |
 | Storage | SQLite via `sqlite3` |
 | Charts | `fl_chart` |
-| Book search | Google Books API (your own key) |
+| Book search | Open Library, or Google Books with your own key |
 | State | `ChangeNotifier`: no state-management package, no UI kit |
 | Font | [Inter](https://github.com/rsms/inter), bundled |
 
@@ -355,7 +347,7 @@ app/state                     ShelfState (ChangeNotifier)
           ↓
 domain                        pure Dart models and repository contracts
           ↑
-data/local · data/google_books
+data/local · data/open_library · data/google_books
 ```
 
 - `lib/main.dart` wires everything together.
@@ -398,7 +390,8 @@ the update address in `lib/core/update/update_service.dart`.
 
 - [Flutter](https://flutter.dev/) and the packages in
   [`pubspec.yaml`](pubspec.yaml)
-- [Google Books API](https://developers.google.com/books) for book search
+- [Open Library](https://openlibrary.org) and the
+  [Google Books API](https://developers.google.com/books) for book search
 - [Inter](https://github.com/rsms/inter) by Rasmus Andersson
 
 ## License

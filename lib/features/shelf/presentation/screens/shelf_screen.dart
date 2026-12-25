@@ -139,7 +139,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
               ListTile(
                 leading: const Icon(AppIcons.globe),
-                title: const Text('Search Google Books'),
+                title: const Text('Search online'),
                 subtitle: const Text('Find public book details online'),
                 onTap: () => Navigator.pop(context, 'search'),
               ),
@@ -695,7 +695,7 @@ class _EmptyState extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Tap + to search Google Books and add a book.',
+                'Tap + to search for a book and add it.',
                 textAlign: TextAlign.center,
                 style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
               ),

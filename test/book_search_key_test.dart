@@ -142,7 +142,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Add your Google Books API key'), findsOneWidget);
+      expect(find.text('Use Google Books instead (optional)'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'dune');
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -157,7 +157,7 @@ void main() {
 
       expect(sent.last, 'my-key-1234');
       expect(find.text('Add API key'), findsNothing);
-      expect(find.text('Add your Google Books API key'), findsNothing);
+      expect(find.text('Use Google Books instead (optional)'), findsNothing);
     });
   });
 

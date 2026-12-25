@@ -30,5 +30,5 @@ credited in the release notes unless you prefer not to be.
   accounts and no servers run by this project.
 - Exported backups are plain-text JSON by design. Handling them safely is the
   reader's job, but a way to make that easier is a fine suggestion.
-- Network use is limited to Google Books search, cover images, and the GitHub
-  release check. See the privacy section of the [README](README.md#your-privacy).
+- Network use is limited to book search (Open Library or Google Books), cover
+  images, and the GitHub release check. See the privacy section of the [README](README.md#your-privacy).

@@ -66,5 +66,5 @@ After it is merged, F-Droid checks our tags every day and picks up new versions.
   insist.
 - **SQLite.** `sqlite3_flutter_libs` takes its compiled library from Maven Central,
   which F-Droid's policy allows. Nothing compiled is kept in this repository.
-- **`NonFreeNet`.** Book search uses the Google Books API with the reader's own
-  key. Everything else works offline.
+- **`NonFreeNet`.** Search uses Open Library, which is free software. The flag is
+  for the optional Google Books search, which needs the reader's own key.

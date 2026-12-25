@@ -96,7 +96,8 @@ class SettingsScreen extends StatelessWidget {
               ShelfGroupedSection(
                 header: 'Book search',
                 footer:
-                    'Search uses your own free Google Books key. It stays on '
+                    'Search works without a key, using Open Library. Add your '
+                    'own free key to search Google Books instead. It stays on '
                     'this device.',
                 children: [
                   ShelfGroupedRow(

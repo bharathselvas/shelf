@@ -2,7 +2,8 @@
 
 Flutter, Android-first, local-first reading tracker. **SQLite is the only
 reader-data backend.** There is no account, cloud storage, sync, or Google
-sign-in. Google Books is used only for optional public book discovery.
+sign-in. Open Library (no key), or Google Books with the reader's
+own key, is used only for optional public book discovery.
 
 ## UI direction — read this first
 
@@ -35,7 +36,7 @@ gate).
 ```text
 features/**/presentation → app/state (ShelfState, ChangeNotifier) → domain/repositories
                                                                         ↑ implemented by
-                                                          data/local, data/google_books
+                                                          data/local, data/open_library, data/google_books
 ```
 
 - `lib/domain/` is **pure Dart — zero Flutter imports** (enforced by grep).

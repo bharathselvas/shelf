@@ -7,13 +7,14 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/shelf_colors.dart';
 import '../../../../app/state/shelf_state.dart';
 import '../../../../data/google_books/google_books_book_repository.dart';
+import '../../../../data/open_library/open_library_book_repository.dart';
 import '../../../../domain/models/book.dart';
 import '../../../../domain/models/shelf_book.dart';
 import '../../../book/presentation/screens/book_detail_screen.dart';
 import '../../../settings/presentation/widgets/api_key_sheet.dart';
 import '../../../../core/theme/app_icons.dart';
 
-/// Bottom sheet for searching Google Books and adding books to the shelf.
+/// Bottom sheet for searching a public catalogue and adding books to the shelf.
 ///
 /// "Add to Shelf" vs "Added" is derived from the shared [ShelfState], so it
 /// always reflects what is actually on the shelf.
@@ -85,6 +86,14 @@ class _SearchSheetState extends State<SearchSheet> {
         _error = _messageFor(e);
         _needsKey = e.kind == GoogleBooksErrorKind.apiKeyRequired;
         _canRetry = !_needsKey;
+      });
+    } on OpenLibraryException catch (e) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _searched = true;
+        _loading = false;
+        _error = e.message;
+        _canRetry = e.canRetry;
       });
     } on Object {
       // Anything else is a bug rather than a provider failure; say so plainly
@@ -197,7 +206,7 @@ class _SearchSheetState extends State<SearchSheet> {
                 !_needsKey)
               TextButton(
                 onPressed: _addKey,
-                child: const Text('Add your Google Books API key'),
+                child: const Text('Use Google Books instead (optional)'),
               ),
             // Results
             Expanded(
@@ -389,7 +398,7 @@ class _NoResults extends StatelessWidget {
             Text(
               searched
                   ? 'No books match that search'
-                  : 'Search Google Books for real book metadata',
+                  : 'Search by title, author or ISBN',
               textAlign: TextAlign.center,
               style: AppTextStyles.bodyMedium.copyWith(color: c.inkSecondary),
             ),

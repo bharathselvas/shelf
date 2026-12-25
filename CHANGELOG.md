@@ -4,6 +4,13 @@ All notable changes to Shelf are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Book search works straight away, with no key, using Open Library. Add your own
+  Google Books key only if you prefer to search there.
+- A step-by-step guide to getting a Google Books key, linked from the app.
+
 ## [1.2.3] - 2026-12-25
 
 ### Changed

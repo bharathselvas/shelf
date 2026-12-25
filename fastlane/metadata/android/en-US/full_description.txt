@@ -2,7 +2,7 @@ Shelf is a private reading tracker that lives entirely on your phone. No account
 
 <b>Your library</b>
 • Three shelves: Want to Read, Reading and Finished
-• Add books from Google Books search (with your own free key) or by hand, offline
+• Search for books online with no account or key, or add them by hand offline
 • Pick genres or create your own
 • Record where each book came from, what it cost and when you got it
 

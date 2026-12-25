@@ -12,7 +12,7 @@
 
 AntiFeatures:
   NonFreeNet:
-    en-US: Book search uses the Google Books API.
+    en-US: Optional Google Books search, with the reader's own key.
 Categories:
   - Reading
 License: GPL-3.0-only

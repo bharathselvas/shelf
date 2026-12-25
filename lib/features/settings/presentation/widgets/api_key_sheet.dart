@@ -32,6 +32,9 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
   static final Uri _console = Uri.parse(
     'https://console.cloud.google.com/apis/library/books.googleapis.com',
   );
+  static final Uri _guide = Uri.parse(
+    'https://github.com/bharathselvas/shelf/blob/main/docs/google-books-key.md',
+  );
 
   late final TextEditingController _key = TextEditingController(
     text: widget.shelf.googleBooksApiKey,
@@ -89,7 +92,7 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
       final confirmed = await showShelfConfirm(
         context,
         title: 'Remove API key?',
-        message: 'Search may stop working until you add a key again.',
+        message: 'Search will use Open Library instead of Google Books.',
         confirmLabel: 'Remove',
       );
       if (!confirmed || !mounted) return;
@@ -111,14 +114,14 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _openConsole() async {
+  Future<void> _open(Uri page, String name) async {
     var opened = false;
     try {
-      opened = await launchUrl(_console, mode: LaunchMode.externalApplication);
+      opened = await launchUrl(page, mode: LaunchMode.externalApplication);
     } on Object {
       opened = false;
     }
-    if (!opened && mounted) _say('Could not open Google Cloud Console.');
+    if (!opened && mounted) _say('Could not open $name.');
   }
 
   @override
@@ -147,6 +150,7 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
+                'Optional: search already works without a key.\n\n'
                 '1. In Google Cloud, create or pick a project.\n'
                 '2. Enable the Books API.\n'
                 '3. Open Credentials, then Create API key.\n'
@@ -158,7 +162,14 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(
-                  onPressed: _openConsole,
+                  onPressed: () => _open(_guide, 'the guide'),
+                  child: const Text('Read the step-by-step guide'),
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => _open(_console, 'Google Cloud Console'),
                   child: const Text('Open Google Cloud Console'),
                 ),
               ),

@@ -34,8 +34,8 @@ flutter run
 Debug builds install as a separate app (`app.shelf.reader.phase2qa`), so they
 never touch your real library.
 
-Book search needs a Google Books key of your own. To use one while developing,
-copy `dart-define.example.json` to `dart-define.json` (ignored by git), fill in
+Book search works without a key. Google Books search needs one of your own. To
+use one while developing, copy `dart-define.example.json` to `dart-define.json` (ignored by git), fill in
 the key and run `flutter run --dart-define-from-file=dart-define.json`.
 **Never commit a key, a keystore or `android/key.properties`.**
 
