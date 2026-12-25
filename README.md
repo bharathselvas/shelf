@@ -139,6 +139,7 @@ with the same key, so Android will only accept real updates over your install.
 
 **✍️ Notes and quotes**
 - Notes, bookmarks, quotes and ratings for every book
+- Search your saved quotes by words, book or author
 - Quote cards you can save to the gallery or share
 - A quote-of-the-day widget
 
