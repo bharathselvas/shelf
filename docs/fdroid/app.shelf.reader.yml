@@ -5,10 +5,14 @@
 # user-facing text (title, descriptions, screenshots, changelogs) is read from
 # fastlane/metadata/android/en-US in this repository, so it is not repeated here.
 #
-# The tag named in `commit:` below (v1.2.2) is published. Steps for submitting
-# this are in SUBMITTING.md next to this file. The Flutter srclib version and
-# the SDK/NDK versions are what the reviewers will check first.
+# F-Droid builds this and compares the result with the APK named in `Binaries:`.
+# If they match, it publishes that APK, signed with Shelf's own key.
+# tool/build_fdroid.sh runs this same recipe to make that APK. Steps for
+# submitting are in SUBMITTING.md next to this file.
 
+AntiFeatures:
+  NonFreeNet:
+    en-US: Book search uses the Google Books API.
 Categories:
   - Reading
 License: GPL-3.0-only
@@ -20,28 +24,37 @@ Changelog: https://github.com/bharathselvas/shelf/blob/HEAD/CHANGELOG.md
 
 AutoName: Shelf
 
-# Book search uses the Google Books API, with the reader's own key.
-AntiFeatures:
-  NonFreeNet:
-    en-US: Book search uses the Google Books API.
-
 RepoType: git
 Repo: https://github.com/bharathselvas/shelf.git
+Binaries: https://github.com/bharathselvas/shelf/releases/download/v%v/shelf-fdroid.apk
 
 Builds:
   - versionName: 1.2.2
     versionCode: 4
-    commit: v1.2.2
+    commit: c21913cf7980db7bdbde158f6ddfb00936fd25bf
     output: build/app/outputs/flutter-apk/app-release.apk
     srclibs:
-      - flutter@3.47.6
+      - flutter@stable
     rm:
       - ios
-    build:
+    prebuild:
+      - flutterVersion=$(sed -n -E 's/^ *flutter-version. ([0-9.]+)$/\1/p' .github/workflows/quality.yml
+        | head -n 1)
+      - '[[ $flutterVersion ]]'
+      - git -C $$flutter$$ checkout -f $flutterVersion
+      - export PUB_CACHE=$(pwd)/.pub-cache
       - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
       - $$flutter$$/bin/flutter build apk --release --dart-define=SHELF_UPDATES=false
+
+AllowedAPKSigningKeys: dc6429c2079047fcf80934cd715b5491f9aa06b08de3c1f2e728347ecdaabafc
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
 CurrentVersion: 1.2.2
 CurrentVersionCode: 4

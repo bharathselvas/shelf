@@ -88,7 +88,8 @@ tagged `network` and skipped unless you pass `--run-skipped`.
 ## Publishing an update
 
 Raise `version:` in `pubspec.yaml`, `flutter build apk --release` (no
-dart-define file: the APK is public), then `tool/release.sh "notes"`, which
+dart-define file: the APK is public), `tool/build_fdroid.sh` (the updater-free
+APK F-Droid compares with its own), then `tool/release.sh "notes"`, which
 creates a release on this repo. No API key is ever built in (BYOK). The app
 side is `lib/core/update/` and `android/.../Updater.kt`. Only maintainers
 publish releases.

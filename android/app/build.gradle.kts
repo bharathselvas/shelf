@@ -111,6 +111,13 @@ android {
         }
     }
 
+    // Android's build tools can add a list of dependencies that only Google can
+    // decrypt. F-Droid rejects APKs that carry it, and nothing here uses it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     if (!updatesEnabled) {
         sourceSets.getByName("release").manifest.srcFile("src/noupdater/AndroidManifest.xml")
     }

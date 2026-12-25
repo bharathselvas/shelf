@@ -90,7 +90,9 @@ flutter build apk --release --dart-define=SHELF_UPDATES=false
 
 That one flag turns off the updater in the app and removes
 `REQUEST_INSTALL_PACKAGES` from the manifest (`android/app/src/noupdater/`).
-Such a build is unsigned: the store signs it, so it needs no keystore.
+Such a build needs no keystore. For releases, `tool/build_fdroid.sh` makes it with
+F-Droid's own tools and signs it, so that F-Droid can check its build against ours
+(see [SUBMITTING.md](docs/fdroid/SUBMITTING.md)).
 
 ## Questions
 

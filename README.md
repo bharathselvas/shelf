@@ -373,7 +373,10 @@ Pushing code updates nobody. Publishing a GitHub release does:
 1. Raise `version:` in `pubspec.yaml`, for example `1.2.1+3`. The number after
    `+` must go up.
 2. `flutter build apk --release`
-3. `tool/release.sh "What changed"`
+3. `tool/build_fdroid.sh` makes `shelf-fdroid.apk`, the updater-free copy
+   F-Droid checks its own build against (needs podman; see
+   [docs/fdroid/SUBMITTING.md](docs/fdroid/SUBMITTING.md)).
+4. `tool/release.sh "What changed"`
 
 The script refuses to publish an APK signed with a different key, a build number
 that did not rise, a version already released, or a build containing a Google
