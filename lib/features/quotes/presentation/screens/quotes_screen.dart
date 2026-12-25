@@ -131,9 +131,14 @@ class _QuotesScreenState extends State<QuotesScreen> {
             final allQuotes = snapshot.data!;
             final matches = allQuotes.where((quote) {
               if (query.isEmpty) return true;
+              // The name shown on the card, so a signed personal quote is
+              // found by its author just as a book quote is.
+              final author =
+                  quote.book?.author ??
+                  shelf.authorForPersonalQuote(quote.quote.id);
               return quote.quote.text.toLowerCase().contains(query) ||
                   (quote.book?.title.toLowerCase().contains(query) ?? false) ||
-                  (quote.book?.author.toLowerCase().contains(query) ?? false);
+                  author.toLowerCase().contains(query);
             });
             final matchingQuotes = _favoritesOnly
                 ? matches.where((quote) => quote.isFavorite).toList()
@@ -145,11 +150,11 @@ class _QuotesScreenState extends State<QuotesScreen> {
                 _ordered(_sort == _QuoteSort.alpha ? _byText : _byDate),
               );
             }
-            // Personal keeps its place even when empty, unless the reader is
-            // narrowing the collection down.
+            // Personal keeps its place even when empty, unless only favorites
+            // are shown.
             final groups = _quoteGroups(
               matchingQuotes,
-              keepPersonal: query.isEmpty && !_favoritesOnly,
+              keepPersonal: !_favoritesOnly,
             );
             _QuoteGroup? selectedGroup;
             if (_selectedBookKey != null) {
@@ -213,7 +218,8 @@ class _QuotesScreenState extends State<QuotesScreen> {
                                     onChanged: (_) => setState(() {}),
                                     textInputAction: TextInputAction.search,
                                     decoration: InputDecoration(
-                                      hintText: 'Search quotes or books',
+                                      hintText:
+                                          'Search quotes, books or authors',
                                       prefixIcon: Icon(
                                         AppIcons.search,
                                         color: context.c.inkSecondary,
@@ -270,8 +276,10 @@ class _QuotesScreenState extends State<QuotesScreen> {
                           : _EmptyQuotes(onCreate: _addPersonalQuote),
                     ),
                   )
+                // A search answers with the lines themselves, not covers.
                 else if (_arrangement == _QuoteArrangement.byBook &&
-                    selectedGroup == null)
+                    selectedGroup == null &&
+                    query.isEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.screenPadding,
@@ -336,7 +344,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
                         quotes[index],
                         // Inside Personal, a signed quote still shows its author.
                         showBook:
-                            _arrangement == _QuoteArrangement.shuffle ||
+                            selectedGroup == null ||
                             (quotes[index].personal != null &&
                                 shelf
                                     .authorForPersonalQuote(
@@ -1130,14 +1138,16 @@ class _QuoteSource extends StatelessWidget {
           children: [
             Icon(AppIcons.squarePencil, color: c.primary, size: 18),
             const SizedBox(width: AppSpacing.xs),
-            Text(
-              ShelfScope.of(context)
-                      .authorForPersonalQuote(saved.quote.id)
-                      .isEmpty
-                  ? 'Personal'
-                  : ShelfScope.of(context)
-                        .authorForPersonalQuote(saved.quote.id),
-              style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+            Expanded(
+              child: Text(
+                ShelfScope.of(context)
+                        .authorForPersonalQuote(saved.quote.id)
+                        .isEmpty
+                    ? 'Personal'
+                    : ShelfScope.of(context)
+                          .authorForPersonalQuote(saved.quote.id),
+                style: AppTextStyles.caption.copyWith(color: c.inkSecondary),
+              ),
             ),
           ],
         ),

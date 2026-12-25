@@ -555,7 +555,7 @@ void main() {
     final searchField = find.byWidgetPredicate(
       (widget) =>
           widget is TextField &&
-          widget.decoration?.hintText == 'Search quotes or books',
+          widget.decoration?.hintText == 'Search quotes, books or authors',
     );
     expect(searchField, findsOneWidget);
 
@@ -579,6 +579,121 @@ void main() {
     await tester.tap(find.text('Clear search'));
     await tester.pumpAndSettle();
     expect(find.textContaining('A line worth keeping.'), findsOneWidget);
+  });
+
+  PersonalQuote personalLine(String id, String text) =>
+      PersonalQuote(id: id, text: text, createdAt: DateTime.utc(2026, 1, 3));
+
+  Future<void> searchFor(WidgetTester tester, String query) async {
+    if (find.byType(TextField).evaluate().isEmpty) {
+      await tester.tap(find.byTooltip('Search quotes'));
+      await tester.pumpAndSettle();
+    }
+    await tester.enterText(find.byType(TextField), query);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('search finds personal quotes by their own author', (
+    tester,
+  ) async {
+    final state = await stateWithQuotes(
+      personalQuotes: [
+        personalLine('p-1', 'A line by the poet.'),
+        personalLine('p-2', 'A line by someone else.'),
+      ],
+    );
+    await state.setPersonalQuoteAuthorFor('p-1', 'Jalal Rumi');
+    await state.setPersonalQuoteAuthorFor('p-2', 'Mira');
+    await tester.pumpWidget(wrap(state));
+    await tester.pumpAndSettle();
+    await showShuffle(tester);
+
+    await searchFor(tester, 'rUMi');
+    expect(find.text('1 matching line'), findsOneWidget);
+    expect(find.textContaining('A line by the poet.'), findsOneWidget);
+    expect(find.textContaining('A line by someone else.'), findsNothing);
+  });
+
+  testWidgets('search finds unsigned personal quotes by the default name', (
+    tester,
+  ) async {
+    final state = await stateWithQuotes(
+      personalQuotes: [
+        personalLine('p-1', 'An unsigned line.'),
+        personalLine('p-2', 'A signed line.'),
+      ],
+    );
+    await state.setPersonalQuoteAuthor('Mira');
+    await state.setPersonalQuoteAuthorFor('p-2', 'Rumi');
+    await tester.pumpWidget(wrap(state));
+    await tester.pumpAndSettle();
+
+    await searchFor(tester, 'mira');
+    expect(find.textContaining('An unsigned line.'), findsOneWidget);
+    expect(find.textContaining('A signed line.'), findsNothing);
+  });
+
+  testWidgets('searching by book lists the quotes, then restores covers', (
+    tester,
+  ) async {
+    final state = await stateWithQuotes(
+      personalQuotes: [personalLine('p-1', 'My own copy.')],
+    );
+    await state.setPersonalQuoteAuthorFor('p-1', 'An Exact Author');
+    await tester.pumpWidget(wrap(state));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A line worth keeping.'), findsNothing);
+
+    await searchFor(tester, 'exact author');
+    expect(find.text('2 matching lines'), findsOneWidget);
+    expect(find.textContaining('A line worth keeping.'), findsOneWidget);
+    expect(find.textContaining('My own copy.'), findsOneWidget);
+    expect(find.text('A Very Good Book'), findsOneWidget);
+    expect(find.text('An Exact Author'), findsNWidgets(2));
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A line worth keeping.'), findsNothing);
+    expect(find.text('1 quote'), findsNWidgets(2));
+  });
+
+  testWidgets('searching inside a book stays in that book', (tester) async {
+    final state = await stateWithQuotes(
+      personalQuotes: [personalLine('p-1', 'My own copy.')],
+    );
+    await state.setPersonalQuoteAuthorFor('p-1', 'An Exact Author');
+    await tester.pumpWidget(wrap(state));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A Very Good Book').first);
+    await tester.pumpAndSettle();
+
+    await searchFor(tester, 'exact author');
+    expect(find.text('1 matching line'), findsOneWidget);
+    expect(find.textContaining('A line worth keeping.'), findsOneWidget);
+    expect(find.textContaining('My own copy.'), findsNothing);
+  });
+
+  testWidgets('a long personal author fits a narrow screen at 200% text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(354, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    const author = 'Maria Alexandra Konstantinopoulou-Smiths';
+    expect(author.length, ShelfState.personalQuoteAuthorMaxLength);
+    final state = await stateWithQuotes(
+      personalQuotes: [personalLine('p-1', 'My own line.')],
+    );
+    await state.setPersonalQuoteAuthorFor('p-1', author);
+    await tester.pumpWidget(wrap(state));
+    await tester.pumpAndSettle();
+
+    await searchFor(tester, 'konstantin');
+    expect(find.text(author), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('expanded search fits a narrow screen at 200% text', (
