@@ -4,7 +4,7 @@ All notable changes to Shelf are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.4] - 2026-12-27
 
 ### Added
 - Book search works straight away, with no key, using Open Library. Add your own
@@ -53,6 +53,7 @@ First version: a library with three shelves, reading sessions, goals,
 analytics, notes, quotes and bookmarks, and JSON export and import. All data
 is stored on the device in SQLite.
 
+[1.2.4]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.4
 [1.2.3]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.3
 [1.2.2]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.2
 [1.2.1]: https://github.com/bharathselvas/shelf/releases/tag/v1.2.1

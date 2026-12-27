@@ -372,5 +372,5 @@ class _AboutRowsState extends State<_AboutRows> {
   }
 
   static String _appVersion() =>
-      const String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: '1.2.3');
+      const String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: '1.2.4');
 }
