@@ -19,7 +19,7 @@ Track books, time your reading, keep your streak and save the quotes you love.<b
 <br>
 
 [![Latest release](https://img.shields.io/github/v/release/bharathselvas/shelf?label=release&color=5856d6)](https://github.com/bharathselvas/shelf/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/bharathselvas/shelf/total?label=downloads&color=5856d6)](https://github.com/bharathselvas/shelf/releases)
+[![Downloads](https://img.shields.io/github/downloads/bharathselvas/shelf/shelf.apk?displayAssetName=false&label=downloads&color=5856d6)](https://github.com/bharathselvas/shelf/releases)
 [![Quality](https://github.com/bharathselvas/shelf/actions/workflows/quality.yml/badge.svg)](https://github.com/bharathselvas/shelf/actions/workflows/quality.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3ddc84)
